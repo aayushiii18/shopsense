@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}
       POSTGRES_DB: ${POSTGRES_DB:-shopsense}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_HOST_PORT:-${POSTGRES_PORT:-5432}}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,6 +17,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "${DB_CPU_LIMIT:-1.0}"
+          memory: "${DB_MEM_LIMIT:-512M}"
+        reservations:
+          memory: "${DB_MEM_RESERVATION:-128M}"
     networks:
       - shopsense-network
 
@@ -28,14 +35,22 @@ services:
     user: "10001:10001"
     restart: unless-stopped
     entrypoint: []
-    command: >
-      mlflow server
-      --backend-store-uri sqlite:////mlflow/mlflow.db
-      --default-artifact-root /mlflow/artifacts
-      --host 0.0.0.0
-      --port 5000
-    environment:
-      LOG_DIR: /app/logs
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:////mlflow/mlflow.db
+      - --serve-artifacts
+      - --default-artifact-root
+      - mlflow-artifacts:/
+      - --artifacts-destination
+      - /mlflow/artifacts
+      - --workers
+      - "1"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
     volumes:
       - mlflow_data:/mlflow
     ports:
@@ -46,6 +61,13 @@ services:
       timeout: 5s
       retries: 6
       start_period: 25s
+    deploy:
+      resources:
+        limits:
+          cpus: "${MLFLOW_CPU_LIMIT:-1.0}"
+          memory: "${MLFLOW_MEM_LIMIT:-768M}"
+        reservations:
+          memory: "${MLFLOW_MEM_RESERVATION:-256M}"
     networks:
       - shopsense-network
 
@@ -63,7 +85,15 @@ services:
         condition: service_healthy
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}@db:5432/${POSTGRES_DB:-shopsense}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}
+      POSTGRES_DB: ${POSTGRES_DB:-shopsense}
+      DB_POOL_SIZE: ${BACKEND_DB_POOL_SIZE:-20}
+      DB_MAX_OVERFLOW: ${BACKEND_DB_MAX_OVERFLOW:-15}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-30}
+      DB_POOL_RECYCLE: ${DB_POOL_RECYCLE:-1800}
       MLFLOW_TRACKING_URI: http://mlflow:5000
       FORECAST_MODEL_PATH: ${FORECAST_MODEL_PATH:-models/inventory_model.pkl}
       RECOMMENDATION_MODEL_PATH: ${RECOMMENDATION_MODEL_PATH:-models/recommender.pkl}
@@ -86,6 +116,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${BACKEND_CPU_LIMIT:-1.5}"
+          memory: "${BACKEND_MEM_LIMIT:-1536M}"
+        reservations:
+          memory: "${BACKEND_MEM_RESERVATION:-512M}"
     networks:
       - shopsense-network
 
@@ -105,7 +142,15 @@ services:
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_UI_URL: ${MLFLOW_UI_URL:-http://localhost:5000}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}@db:5432/${POSTGRES_DB:-shopsense}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}
+      POSTGRES_DB: ${POSTGRES_DB:-shopsense}
+      DB_POOL_SIZE: ${DASHBOARD_DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DASHBOARD_DB_MAX_OVERFLOW:-5}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-30}
+      DB_POOL_RECYCLE: ${DB_POOL_RECYCLE:-1800}
       FORECAST_MODEL_PATH: ${FORECAST_MODEL_PATH:-models/inventory_model.pkl}
       RECOMMENDATION_MODEL_PATH: ${RECOMMENDATION_MODEL_PATH:-models/recommender.pkl}
       LOG_DIR: /app/logs
@@ -125,6 +170,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "${DASHBOARD_CPU_LIMIT:-1.0}"
+          memory: "${DASHBOARD_MEM_LIMIT:-1024M}"
+        reservations:
+          memory: "${DASHBOARD_MEM_RESERVATION:-256M}"
     networks:
       - shopsense-network
 

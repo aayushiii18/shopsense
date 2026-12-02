@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from backend.config import (
     Settings,
+    build_postgresql_url,
     get_settings,
     load_config,
     PROJECT_NAME,
@@ -177,3 +178,54 @@ def test_11_fastapi_app_startup_metadata():
         # Verify application root/docs endpoint responds
         resp = client.get("/docs")
         assert resp.status_code == 200
+
+
+def test_12_reserved_character_postgresql_url_construction_and_masking():
+    """Verify POSTGRES_* component URL assembly safely encodes reserved password characters."""
+    from sqlalchemy.engine import make_url
+
+    special_pw = "P@ss:w/rd#1?%2=+$!&"
+    built_url = build_postgresql_url(
+        username="shop_user",
+        password=special_pw,
+        host="db",
+        port=5432,
+        database="shopsense",
+    )
+    parsed = make_url(built_url)
+    assert parsed.drivername == "postgresql"
+    assert parsed.username == "shop_user"
+    assert parsed.password == special_pw
+    assert parsed.host == "db"
+    assert parsed.port == 5432
+    assert parsed.database == "shopsense"
+
+    strong_secret = "prod-secret-alpha-0123456789abcdef-strong-key"
+    env_overrides = {
+        "ENVIRONMENT": "production",
+        "POSTGRES_HOST": "db",
+        "POSTGRES_PORT": "5432",
+        "POSTGRES_USER": "shop_user",
+        "POSTGRES_PASSWORD": special_pw,
+        "POSTGRES_DB": "shopsense",
+        "SECRET_KEY": strong_secret,
+        "JWT_SECRET_KEY": strong_secret,
+    }
+    clean_env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
+    clean_env.update(env_overrides)
+    with mock.patch.dict(os.environ, clean_env, clear=True):
+        s = Settings()
+        assert make_url(s.database_url).password == special_pw
+        masked = s.to_dict()["DATABASE_URL"]
+        assert special_pw not in masked
+        assert "******" in masked
+        assert "@db:5432/shopsense" in masked
+
+    # Empty password with POSTGRES_HOST in production must fail closed
+    clean_env_no_pw = {k: v for k, v in clean_env.items() if k != "POSTGRES_PASSWORD"}
+    with mock.patch.dict(os.environ, clean_env_no_pw, clear=True):
+        with pytest.raises(ValueError, match="POSTGRES_PASSWORD"):
+            Settings()
+
+    with pytest.raises(ValueError, match="POSTGRES_PORT"):
+        build_postgresql_url("postgres", "pass", "db", "invalid_port", "shopsense")

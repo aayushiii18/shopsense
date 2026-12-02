@@ -44,11 +44,15 @@ _MIN_PROD_ADMIN_PASSWORD_LENGTH = 12
 def validate_runtime_configuration():
     """
     Validate runtime settings and production secrets fail-closed before connecting or seeding.
-    Raises ValueError in production when DATABASE_URL, SECRET_KEY/JWT_SECRET_KEY, or
-    ADMIN_PASSWORD are missing, short, mismatched, or rely on insecure defaults.
+    Raises ValueError in production when DATABASE_URL (or POSTGRES_HOST + POSTGRES_PASSWORD),
+    SECRET_KEY/JWT_SECRET_KEY, ADMIN_PASSWORD, or DB pool bounds are invalid or insecure.
     """
     settings = get_settings(reload=True)
     get_jwt_secret_key()
+
+    from app.database import resolve_db_pool_config
+
+    resolve_db_pool_config()
 
     if is_production_environment(settings.environment):
         admin_pwd = (os.getenv("ADMIN_PASSWORD") or "").strip()

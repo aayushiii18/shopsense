@@ -16,6 +16,7 @@ import os
 import logging
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
+from sqlalchemy.engine import URL
 
 from app.core.config import (
     DEV_FALLBACK_JWT_SECRET,
@@ -27,6 +28,44 @@ from app.core.config import (
 load_dotenv()
 
 logger = logging.getLogger("backend.config")
+
+
+def build_postgresql_url(
+    username: str,
+    password: str,
+    host: str = "localhost",
+    port: int | str = 5432,
+    database: str = "shopsense",
+) -> str:
+    """
+    Build a percent-encoded PostgreSQL SQLAlchemy URL cleanly from components.
+    Safely escapes reserved URI characters (such as '@', ':', '/', '#', '?', '%')
+    in credentials or database names without manual string interpolation.
+    """
+    clean_host = (host or "").strip()
+    if not clean_host:
+        raise ValueError("Configuration Error: PostgreSQL 'host' cannot be empty.")
+
+    try:
+        port_num = int(port)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"Configuration Error: Invalid POSTGRES_PORT '{port}'. Must be an integer between 1 and 65535."
+        )
+    if port_num < 1 or port_num > 65535:
+        raise ValueError(
+            f"Configuration Error: Invalid POSTGRES_PORT '{port_num}'. Must be between 1 and 65535."
+        )
+
+    url_obj = URL.create(
+        drivername="postgresql",
+        username=(username or "postgres").strip() or "postgres",
+        password=password if password is not None else "",
+        host=clean_host,
+        port=port_num,
+        database=(database or "shopsense").strip() or "shopsense",
+    )
+    return url_obj.render_as_string(hide_password=False)
 
 
 class Settings:
@@ -102,13 +141,34 @@ class Settings:
                 f"Configuration Error: Invalid MAX_RECORDS '{raw_max_records}'. Must be a valid integer."
             )
 
-        # 5. Database URL Resolution
+        # 5. Database URL Resolution (explicit URL or discrete POSTGRES_HOST component assembly)
         raw_db_url = database_url if database_url is not None else os.getenv("DATABASE_URL")
         if raw_db_url:
             raw_db_url = raw_db_url.strip()
             # Normalize postgres:// to postgresql:// for modern SQLAlchemy compatibility
             if raw_db_url.startswith("postgres://"):
                 raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
+        elif database_url is None:
+            pg_host = (os.getenv("POSTGRES_HOST") or os.getenv("DB_HOST") or "").strip()
+            if pg_host:
+                pg_password = os.getenv("POSTGRES_PASSWORD")
+                if pg_password is None or not str(pg_password).strip():
+                    if self.environment in ("production", "prod"):
+                        raise ValueError(
+                            "Configuration Error: 'DATABASE_URL' or non-empty 'POSTGRES_PASSWORD' "
+                            "is required in production when 'POSTGRES_HOST' is configured."
+                        )
+                    pg_password = ""
+                pg_user = (os.getenv("POSTGRES_USER") or "postgres").strip()
+                pg_port = os.getenv("POSTGRES_PORT") or os.getenv("DB_PORT") or 5432
+                pg_db = (os.getenv("POSTGRES_DB") or "shopsense").strip()
+                raw_db_url = build_postgresql_url(
+                    username=pg_user,
+                    password=pg_password,
+                    host=pg_host,
+                    port=pg_port,
+                    database=pg_db,
+                )
         self.database_url = raw_db_url
 
         # 6. Ancillary System Settings (unified SECRET_KEY / JWT_SECRET_KEY resolution)
@@ -288,10 +348,14 @@ class Settings:
         """Return configuration as a dictionary, masking sensitive credentials."""
         masked_db = self.database_url
         if masked_db and "@" in masked_db:
-            prefix = masked_db.split("@")[0]
-            host_part = masked_db.split("@")[1]
-            if ":" in prefix:
-                scheme_user = prefix.rsplit(":", 1)[0]
+            prefix, host_part = masked_db.rsplit("@", 1)
+            if "://" in prefix:
+                scheme, userinfo = prefix.split("://", 1)
+                if ":" in userinfo:
+                    user_part = userinfo.split(":", 1)[0]
+                    masked_db = f"{scheme}://{user_part}:******@{host_part}"
+            elif ":" in prefix:
+                scheme_user = prefix.split(":", 1)[0]
                 masked_db = f"{scheme_user}:******@{host_part}"
 
         return {

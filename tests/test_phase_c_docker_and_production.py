@@ -338,3 +338,146 @@ def test_08_dockerignore_excludes_bloat_and_retains_runtime_assets():
     # Runtime directories must NOT be ignored
     for runtime_keep in ("app/", "backend/", "dashboard/", "data/", "docker_entrypoint.py"):
         assert runtime_keep not in ignore_lines
+
+
+def test_09_mlflow_artifact_proxy_single_worker_and_cli_validation(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import mlflow
+    from mlflow.cli import server as mlflow_server_cmd
+    from mlflow.store.artifact.artifact_repository_registry import get_artifact_repository
+    from mlflow.store.tracking.sqlalchemy_store import SqlAlchemyStore
+
+    compose = yaml.safe_load(_read_text("docker-compose.yml"))
+    mlflow_svc = compose["services"]["mlflow"]
+    cmd = mlflow_svc["command"]
+    assert isinstance(cmd, list)
+    assert "--serve-artifacts" in cmd
+    assert "--default-artifact-root" in cmd
+    assert cmd[cmd.index("--default-artifact-root") + 1] == "mlflow-artifacts:/"
+    assert "--artifacts-destination" in cmd
+    assert cmd[cmd.index("--artifacts-destination") + 1] == "/mlflow/artifacts"
+    assert "--workers" in cmd
+    assert cmd[cmd.index("--workers") + 1] == "1"
+
+    db_uri = f"sqlite:///{(tmp_path / 'ml_proxy.db').as_posix()}"
+    dest_dir = str(tmp_path / "artifacts")
+    captured = {}
+
+    def _fake_run_server(*args, **kwargs):
+        captured["args"] = args
+
+    # Simulate Linux container runtime (Dockerfile.backend) when validating --workers 1 on Windows hosts
+    with (
+        mock.patch.object(mlflow.cli.sys, "platform", "linux"),
+        mock.patch("mlflow.server._run_server", side_effect=_fake_run_server),
+    ):
+        res = CliRunner().invoke(
+            mlflow_server_cmd,
+            [
+                "--backend-store-uri",
+                db_uri,
+                "--serve-artifacts",
+                "--default-artifact-root",
+                "mlflow-artifacts:/",
+                "--artifacts-destination",
+                dest_dir,
+                "--workers",
+                "1",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "5000",
+            ],
+        )
+    assert res.exit_code == 0, res.output
+    assert captured["args"][2] == "mlflow-artifacts:/"
+    assert captured["args"][3] is True
+    assert captured["args"][5] == dest_dir
+    assert str(captured["args"][9]) == "1"
+
+    # Confirm Linux Gunicorn command explicitly pins -w 1 rather than MLflow's default 4
+    gunicorn_cmd = mlflow.server._build_gunicorn_command(None, "0.0.0.0", 5000, 1, "mlflow.server:app")
+    assert gunicorn_cmd[gunicorn_cmd.index("-w") + 1] == "1"
+
+    store = SqlAlchemyStore(db_uri=db_uri, default_artifact_root="mlflow-artifacts:/")
+    try:
+        exp_id = store.create_experiment("Inventory_Forecasting")
+        run = store.create_run(exp_id, "appuser", 0, [], "proxy_check")
+        assert run.info.artifact_uri.startswith("mlflow-artifacts:/")
+    finally:
+        store.engine.dispose()
+
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
+    prev_uri = mlflow.get_tracking_uri()
+    mlflow.set_tracking_uri("http://mlflow:5000")
+    try:
+        repo = get_artifact_repository("mlflow-artifacts:/1/run/artifacts")
+        assert repo.__class__.__name__ == "MlflowArtifactsRepository"
+        assert repo.artifact_uri.startswith("http://mlflow:5000/api/2.0/mlflow-artifacts/artifacts")
+    finally:
+        mlflow.set_tracking_uri(prev_uri)
+
+
+def test_10_compose_pools_host_port_safe_db_components_resources_and_docs(monkeypatch):
+    import re
+    from app.database import resolve_db_pool_config
+
+    compose = yaml.safe_load(_read_text("docker-compose.yml"))
+    services = compose["services"]
+
+    # Host port override keeps internal :5432 decoupled from host port conflicts (e.g. 5433)
+    assert services["db"]["ports"] == ["${POSTGRES_HOST_PORT:-${POSTGRES_PORT:-5432}}:5432"]
+
+    # Backend & dashboard use structured POSTGRES_* vars rather than raw password URI interpolation
+    for svc_name in ("backend", "dashboard"):
+        env = services[svc_name]["environment"]
+        assert "DATABASE_URL" not in env
+        assert env["POSTGRES_HOST"] == "db"
+        assert str(env["POSTGRES_PORT"]) == "5432"
+        assert "POSTGRES_PASSWORD:?" in str(env["POSTGRES_PASSWORD"])
+
+    # Bounded combined PG connection pool sizing (< 100 default max_connections)
+    def _extract_default_int(raw_val: object) -> int:
+        m = re.search(r":-(\d+)\}", str(raw_val))
+        assert m, f"Expected default integer expression in {raw_val!r}"
+        return int(m.group(1))
+
+    be_env = services["backend"]["environment"]
+    da_env = services["dashboard"]["environment"]
+    be_max = _extract_default_int(be_env["DB_POOL_SIZE"]) + _extract_default_int(be_env["DB_MAX_OVERFLOW"])
+    da_max = _extract_default_int(da_env["DB_POOL_SIZE"]) + _extract_default_int(da_env["DB_MAX_OVERFLOW"])
+    assert be_max == 35
+    assert da_max == 10
+    assert (be_max + da_max) == 45
+    assert (be_max + da_max) < 100
+
+    # Native defaults remain 30/20 when env vars are unset
+    for k in ("DB_POOL_SIZE", "DB_MAX_OVERFLOW", "DB_POOL_TIMEOUT", "DB_POOL_RECYCLE"):
+        monkeypatch.delenv(k, raising=False)
+    assert resolve_db_pool_config() == {
+        "pool_size": 30,
+        "max_overflow": 20,
+        "pool_timeout": 30,
+        "pool_recycle": 1800,
+    }
+    monkeypatch.setenv("DB_POOL_SIZE", "20")
+    monkeypatch.setenv("DB_MAX_OVERFLOW", "15")
+    assert resolve_db_pool_config()["pool_size"] == 20
+    assert resolve_db_pool_config()["max_overflow"] == 15
+
+    monkeypatch.setenv("DB_POOL_SIZE", "0")
+    with pytest.raises(ValueError, match="DB_POOL_SIZE"):
+        resolve_db_pool_config()
+
+    # Every service defines Compose deploy.resources limits and reservations
+    for svc_name in ("db", "mlflow", "backend", "dashboard"):
+        res_cfg = services[svc_name]["deploy"]["resources"]
+        assert "cpus" in res_cfg["limits"]
+        assert "memory" in res_cfg["limits"]
+        assert "memory" in res_cfg["reservations"]
+
+    # Deployment guide relative doc links resolve cleanly
+    guide_path = ROOT / "docs" / "deployment_setup_guide.md"
+    guide_text = guide_path.read_text(encoding="utf-8")
+    for target in re.findall(r"\[[^\]]+\]\(([^)#:\s]+\.md)\)", guide_text):
+        assert (guide_path.parent / target).resolve().exists(), f"Broken doc link: {target}"
