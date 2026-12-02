@@ -1,0 +1,18 @@
+{
+  "name": "ShopSense Docker Verification (Ubuntu 24.04 + DinD + SSHD)",
+  "image": "mcr.microsoft.com/devcontainers/base:1-ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.3": {
+      "moby": true,
+      "dockerDashComposeVersion": "v2",
+      "installDockerBuildx": true
+    },
+    "ghcr.io/devcontainers/features/sshd:1.1.0": {}
+  },
+  "forwardPorts": [
+    5000,
+    8000,
+    8501
+  ],
+  "remoteUser": "vscode"
+}
