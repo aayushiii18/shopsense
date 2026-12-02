@@ -8,9 +8,11 @@
 
 | Document | Audience | Purpose |
 | :--- | :--- | :--- |
-| [System Architecture](docs/system_architecture.md) | Engineers & Architects | Component overview, 16-table DB schema, RBAC/JWT, ETL, APScheduler, MLflow/models & fallbacks, full API & env reference |
-| [Deployment & Setup Guide](docs/deployment_setup_guide.md) | DevOps & Engineers | Host setup, PostgreSQL config, `.env` secrets, migrations, admin bootstrap, startup & Docker Compose topology *(Docker runtime not verified on Windows host)* |
-| [Operations Manual](docs/operations_manual.md) | Operators & Admins | Health triage, degraded fallback modes, ETL quarantine, MLflow retraining, backups, benchmarks & troubleshooting |
+| [API Documentation](docs/API_DOCUMENTATION.md) | Developers & Integrators | Complete OpenAPI-verified reference across all `92` paths / `97` operations, JWT/RBAC, tenant isolation, schemas & examples |
+| [System Architecture](docs/system_architecture.md) | Engineers & Architects | End-to-end data flow (`User → Dashboard → FastAPI → Services → DB → MLflow`), 16-table schema, logging/security & monitoring boundaries |
+| [Deployment & Setup Guide](docs/deployment_setup_guide.md) | DevOps & Engineers | Local host setup, PostgreSQL, `.env` mandatory secrets, migrations, startup & Docker Compose topology *(live Docker build/runtime unverified on host)* |
+| [Operations Manual](docs/operations_manual.md) | Operators & Admins | Daily/weekly/monthly runbooks, log rotation, `/admin/health` triage, MAE/WAPE drift alerts, backups, escalation & limitations |
+| [Forecasting Validation Report](docs/forecasting_validation_report.md) | ML & Engineering | Multi-year chronological validation (`(year, month)`), dataset gaps/sparse tail, empirical `MAE=221.43` findings & quality thresholds |
 | [User Guide](docs/user_guide.md) | Admin, Vendor & Customer | Login gate, vendor onboarding/approval, Executive BI, catalog, inventory, refunds, forecasting & recommendations |
 | [UAT Test Plan](docs/uat_test_plan.md) | QA & Stakeholders | 16 role-based UAT scenarios & >= 85% acceptance criteria (**External Stakeholder UAT: `PENDING EXTERNAL VALIDATION`**) |
 | [UAT Recording Template](docs/uat_recording_template.md) | QA & Stakeholders | Developer pre-UAT execution record (`DEF-UAT-01..03` closed) + pending stakeholder evaluation & sign-off sheet |
@@ -360,9 +362,11 @@ Stage 7 migration & Milestone 4 verification enforce zero data loss and preserve
 
 ---
 
-## 11. Stage 8: Docker, Containerization & CI/CD Pipeline
+## 11. Stage 8 & Phase C: Docker Containerization & CI/CD Pipeline
 
-ShopSense is fully containerized using Docker and orchestrated with Docker Compose. The architecture comprises four core interconnected services running on an isolated bridge network with healthcheck dependencies and persistent storage.
+ShopSense provides a hardened multi-service Docker Compose topology (`docker-compose.yml`) with non-root execution (`appuser`, UID/GID `10001`), fail-closed production secrets, readiness probes, and four named persistent volumes (`postgres_data`, `mlflow_data`, `models_data`, `logs_data`).
+
+> **Docker Runtime Transparency:** Docker Compose configuration, non-root ownership, and production fail-closed checks are statically and test-verified (`tests/test_phase_c_docker_and_production.py`, `249` isolated regression tests passing on host). **Docker Engine / CLI and WSL are not installed on this Windows host, so live image builds (`docker compose up --build`) and multi-container runtime remain `UNVERIFIED` until run on a Docker-enabled host.** See [Deployment & Setup Guide](docs/deployment_setup_guide.md) for full details.
 
 ### A. Container Topology & Service Architecture
 
@@ -399,40 +403,42 @@ ShopSense is fully containerized using Docker and orchestrated with Docker Compo
 
 | Service | Container Name | Image / Build | Port Mapping | Healthcheck Endpoint / Command |
 |---|---|---|---|---|
-| **Database** | `shopsense-db` | `postgres:15-alpine` | `5432:5432` | `pg_isready -U postgres -d shopsense` |
-| **Backend API** | `shopsense-backend` | `./Dockerfile.backend` | `8000:8000` | `curl -f http://localhost:8000/docs` |
-| **Dashboard** | `shopsense-dashboard` | `./Dockerfile.dashboard` | `8501:8501` | `curl -f http://localhost:8501/_stcore/health` |
-| **MLflow Server**| `shopsense-mlflow` | `./Dockerfile.backend` (mlflow cmd) | `5000:5000` | `curl -f http://localhost:5000/` |
+| **Database** | `shopsense-db` | `postgres:15-alpine` | `5432:5432` | `pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-shopsense}` |
+| **MLflow Server** | `shopsense-mlflow` | `./Dockerfile.backend` (`mlflow server`) | `5000:5000` | `curl -fsS http://localhost:5000/api/2.0/mlflow/experiments/search?max_results=1` |
+| **Backend API** | `shopsense-backend` | `./Dockerfile.backend` | `8000:8000` | `curl -fsS http://localhost:8000/health/ready` *(waits on `db` + `mlflow` healthy)* |
+| **Dashboard** | `shopsense-dashboard` | `./Dockerfile.dashboard` | `8501:8501` | `curl -fsS http://localhost:8501/_stcore/health` *(waits on `backend` healthy)* |
 
 ### C. Prerequisites
-- **Docker Desktop** (Windows / macOS) or **Docker Engine 20.10+ & Docker Compose V2** (Linux).
-- Minimum 4 GB RAM recommended for multi-container orchestration.
+- **Docker Engine `20.10+` & Docker Compose V2** (Linux/macOS/Docker Desktop).
+- Minimum `4 GB` RAM recommended for multi-container orchestration.
 
 ### D. Environment Configuration
-Copy `.env.example` to create `.env`:
+Copy `.env.example` to `.env` and populate strong non-default secrets (Compose refuses to start if `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, or `SECRET_KEY`/`JWT_SECRET_KEY` are omitted):
 ```powershell
-copy .env.example .env     # Windows PowerShell
-# or
-cp .env.example .env       # Linux / macOS
+Copy-Item .env.example .env
 ```
-Key configuration parameters:
+Key parameters (see [Deployment & Setup Guide](docs/deployment_setup_guide.md) & [`.env.example`](.env.example)):
 ```dotenv
-DATABASE_URL=postgresql://postgres:postgrespassword@localhost:5432/shopsense
+ENVIRONMENT=production
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgrespassword
+POSTGRES_PASSWORD=<strong-postgres-password>
 POSTGRES_DB=shopsense
-POSTGRES_PORT=5432
-API_BASE_URL=http://backend:8000
-MLFLOW_TRACKING_URI=http://mlflow:5000
+DATABASE_URL=postgresql://postgres:<strong-postgres-password>@localhost:5432/shopsense
+API_BASE_URL=http://127.0.0.1:8000
+PUBLIC_API_URL=http://localhost:8000
+MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+FORECAST_MODEL_PATH=models/inventory_model.pkl
+SECRET_KEY=<64-hex-char-random-secret>
+JWT_SECRET_KEY=<same-64-hex-char-random-secret>
 ADMIN_EMAIL=admin@shopsense.internal
-ADMIN_PASSWORD=AdminSecure123!
-SECRET_KEY=replace-with-a-secure-32-byte-hex-secret-in-production
+ADMIN_PASSWORD=<strong-admin-password-min-12-chars>
 ```
 
-### E. Quickstart with Docker Compose
+### E. Quickstart with Docker Compose (Target Docker Host)
 
-1. **Build and start all services in background:**
+1. **Validate configuration and build/start services:**
    ```bash
+   docker compose config
    docker compose up --build -d
    ```
 
@@ -444,91 +450,59 @@ SECRET_KEY=replace-with-a-secure-32-byte-hex-secret-in-production
 
 3. **Access application endpoints:**
    - **Streamlit Interactive UI:** [http://localhost:8501](http://localhost:8501)
+   - **FastAPI Readiness Probe:** [http://localhost:8000/health/ready](http://localhost:8000/health/ready)
    - **FastAPI Interactive Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
    - **FastAPI OpenAPI Schema:** [http://localhost:8000/openapi.json](http://localhost:8000/openapi.json)
    - **MLflow Tracking Server:** [http://localhost:5000](http://localhost:5000)
-   - **PostgreSQL Database:** `localhost:5432` (user: `postgres`, db: `shopsense`)
 
-4. **Stop services:**
+4. **Stop services cleanly:**
    ```bash
    docker compose down
    ```
 
-5. **Stop services and purge persistent storage:**
+5. **Stop services and purge persistent storage (destructive):**
    ```bash
    docker compose down -v
    ```
 
-### F. Automated Database Initialization & Idempotency
-Container startup is managed by `docker_entrypoint.py`:
-- **Readiness Polling:** Waits for PostgreSQL to accept socket connections with retry backoff.
-- **Safe Schema Creation:** Invokes `Base.metadata.create_all(bind=engine)` ensuring tables exist without dropping existing tables.
-- **Stage 7 Migration Check:** Executes `migrate_stage7.run_migration()` idempotently to verify `users`, `refresh_tokens`, and `token_version`.
-- **Fresh vs. Existing Database Handling:**
-  - **Fresh Database (0 vendors):** Automatically executes baseline ingestion from `data/` (`seed_data.py`), creating initial vendors, products, inventory, customers, transactions, stock movements, and customer interactions, followed by daily sales mart aggregation.
-  - **Existing Database (vendors > 0):** Detects existing rows and preserves 100% of historical transactions, inventory, and customer records without modification or duplication.
-- **Idempotent Admin Bootstrap:** Idempotently ensures the administrator account exists with credentials from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+### F. Automated Container Initialization (`docker_entrypoint.py`)
+- **Fail-Closed Startup Validation:** Calls `validate_runtime_configuration()` first to enforce strong secrets, aligned `SECRET_KEY`/`JWT_SECRET_KEY`, valid PostgreSQL `DATABASE_URL`, and non-default `ADMIN_PASSWORD` (`>=12` chars) in `production`.
+- **Readiness Polling & Idempotent Schema Init:** Polls PostgreSQL socket, runs `Base.metadata.create_all`, Stage 7 & vendor onboarding migrations, seeds CSV data **only when `vendors == 0`**, builds `daily_sales_mart` if empty, bootstraps admin idempotently, and initializes `FORECAST_MODEL_PATH` only if absent (`initialize_forecast_artifact()` preserves existing models across restarts).
 
 ### G. Manual Database Management in Docker
-If manual migration or administration is needed within containers:
 ```bash
-# Execute Stage 7 migration check inside running backend container
 docker compose exec backend python migrate_stage7.py
-
-# Bootstrap or update administrator account
-docker compose exec backend python bootstrap_admin.py --email admin@shopsense.internal --password NewPassword123! --force
-
-# Run platform consistency validation inside container
+docker compose exec backend python bootstrap_admin.py --email admin@shopsense.internal --password "<NewStrongPassword123!>" --force
 docker compose exec backend python validate_consistency.py
 ```
 
 ### H. Local Development Startup (Without Docker)
-For local development outside containers:
+For native host execution (verified on Windows Python `3.10.6` + PostgreSQL):
 ```powershell
-# 1. Activate virtual environment
-.\venv\Scripts\Activate.ps1
-
-# 2. Run database setup and migrations
+.\.venv\Scripts\Activate.ps1
 python create_tables.py
 python migrate_stage7.py
+python migrate_vendor_onboarding.py
 python seed_data.py
-python bootstrap_admin.py --email admin@shopsense.internal --password AdminSecure123!
+python bootstrap_admin.py --email admin@shopsense.internal --password "<StrongAdminPassword123!>"
 
-# 3. Start FastAPI backend (Terminal 1)
-uvicorn app.main:app --reload --port 8000
-
-# 4. Start Streamlit dashboard (Terminal 2)
-streamlit run dashboard/dashboard.py
-
-# 5. Start MLflow tracking server (Terminal 3)
-mlflow server --backend-store-uri sqlite:///mlflow.db --port 5000
+# Terminal 1: MLflow Tracking Server
+python -m mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 5000
+# Terminal 2: FastAPI Backend API
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Terminal 3: Streamlit Dashboard
+python -m streamlit run dashboard/dashboard.py --server.port 8501 --server.address 127.0.0.1
 ```
 
 ### I. GitHub Actions CI/CD Pipeline (`.github/workflows/ci.yml`)
-The automated CI pipeline runs on every `push` and `pull_request` targeting `main`:
-1. **Runner Environment:** `ubuntu-latest` with Python 3.10 and PostgreSQL 15 service container.
-2. **Dependency Management:** Pip dependency caching for accelerated builds.
-3. **Syntax & AST Validation:** Strict AST parsing across all Python modules to catch syntax and import errors.
-4. **Database Migrations:** Automated table generation, Stage 7 migration execution, and seed data verification.
-5. **Data Consistency Validation:** Runs `validate_consistency.py` ensuring 100.0% consistency score across 12 platform invariants.
-6. **Dedicated Security Testing:** Runs all 46 Stage 7/7.1 authentication, JWT security, and RBAC tests (`test_stage7_auth_security.py`).
-7. **Complete Regression Suite:** Runs all 221 unit, integration, ML, and financial tests across Stages 1–7.1.
-8. **Streamlit AppTest Verification:** Headless rendering test confirming 0 exceptions across all 10 dashboard views.
+Automated verification on `push` / `pull_request` to `main` (`ubuntu-latest`, Python `3.10`, PostgreSQL `15-alpine`): compiles Python sources, initializes DB/migrations/seed, runs `validate_consistency.py` (`12/12`), runs `pytest`, and executes Streamlit `AppTest` with `0` exceptions.
 
 ### J. Persistent Volume Storage
-- `shopsense-postgres-data`: Mounted to `/var/lib/postgresql/data`. Preserves transaction ledgers, customer accounts, and schema tables across container rebuilds.
-- `shopsense-mlflow-data`: Mounted to `/mlflow`. Preserves MLflow experiment tracking SQLite database and model artifacts.
+- `shopsense-postgres-data` (`/var/lib/postgresql/data`): Preserves transaction ledgers, auth/RBAC tables, ETL marts, and audit logs.
+- `shopsense-mlflow-data` (`/mlflow`): Preserves `mlflow.db` backend store and `/mlflow/artifacts` owned by non-root `10001:10001`.
+- `shopsense-models-data` (`/app/models`): Preserves `models/inventory_model.pkl` across restarts (`rw` on `backend`, `:ro` on `dashboard`).
+- `shopsense-logs-data` (`/app/logs`): Preserves rotating logs (`shopsense-backend.log` and `shopsense-dashboard.log`).
 
 ### K. Troubleshooting Common Startup Errors
-1. **Port Conflict (`bind: address already in use`):**
-   - If local PostgreSQL is running on host port `5432`, set `POSTGRES_PORT=5433` in `.env`.
-   - If port `8000` or `8501` is occupied, change the host port mapping in `docker-compose.yml` (e.g. `"8080:8000"`, `"8502:8501"`).
-2. **Backend Fails Health Check:**
-   - Check container logs: `docker compose logs backend`.
-   - Verify that the `db` service is healthy: `docker compose ps`.
-3. **Streamlit Cannot Connect to API:**
-   - Verify `API_BASE_URL` in `.env` is set to `http://backend:8000` (container-to-container), not `http://localhost:8000` (browser-to-host).
-4. **Resetting Database to Clean State:**
-   - Run `docker compose down -v` to delete persistent volumes.
-   - Run `docker compose up --build -d` to spin up a fresh database with automatic initial catalog seeding.
+See [Deployment & Setup Guide § 9](docs/deployment_setup_guide.md#9-troubleshooting-startup--container-issues) and [Operations Manual § 7](docs/operations_manual.md#7-incident-escalation--safe-recovery-playbook).
 
