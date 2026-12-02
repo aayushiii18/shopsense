@@ -1588,6 +1588,52 @@ def render_integration_status_section(live_api: bool, api_online: bool, key_pref
         ])
         st.dataframe(df_health, width="stretch", hide_index=True)
 
+    # Model Quality & Drift Monitoring Panel (Step 14)
+    mon = health_report.get("model_monitoring") or (
+        (components.get("forecasting_api", {}).get("details") or {}).get("model_monitoring")
+    )
+    if isinstance(mon, dict):
+        st.markdown("#### 🧠 Forecasting Model Quality & Drift Monitoring")
+        mon_status = str(mon.get("status", "UNKNOWN")).upper()
+        mon_summary = str(mon.get("summary") or "No model evaluation summary recorded.")
+        mon_metrics = mon.get("metrics") or {}
+        mon_thresh = mon.get("thresholds") or {}
+        mon_name = html.escape(str(mon.get("model_name") or "InventoryForecast"))
+        mon_ver = mon.get("model_version")
+        ver_label = f"{mon_name} v{html.escape(str(mon_ver))}" if mon_ver else f"{mon_name} (Unversioned)"
+        eval_ts = str(mon.get("evaluated_at") or "Never")
+        eval_disp = (eval_ts[:19].replace("T", " ") + " UTC") if eval_ts != "Never" else "Never"
+
+        if mon_status == "HEALTHY":
+            st.success(f"🟢 Model Monitoring HEALTHY: {mon_summary}")
+        elif mon_status == "WARNING":
+            st.warning(f"🟡 Model Monitoring WARNING: {mon_summary}")
+        elif mon_status == "CRITICAL":
+            st.error(f"🔴 Model Monitoring CRITICAL: {mon_summary}")
+        else:
+            st.info(f"ℹ️ Model Monitoring {mon_status}: {mon_summary}")
+
+        mc1, mc2, mc3, mc4 = st.columns(4)
+        mae_v = mon_metrics.get("mae")
+        wape_v = mon_metrics.get("wape")
+        mc1.metric("📉 Latest Holdout MAE", f"{mae_v:.2f} units" if isinstance(mae_v, (int, float)) else "N/A")
+        mc2.metric("📊 Latest Holdout WAPE", f"{wape_v * 100:.1f}%" if isinstance(wape_v, (int, float)) else "N/A")
+        promoted_flag = mon.get("model_promoted")
+        promo_txt = " (Blocked)" if promoted_flag is False else (" (Promoted)" if promoted_flag is True else "")
+        mc3.metric("🏷️ Tracked Model", f"{ver_label}{promo_txt}")
+        mc4.metric("🕒 Last Evaluation", eval_disp)
+
+        rmse_v = mon_metrics.get("rmse")
+        r2_v = mon_metrics.get("r2")
+        acc_v = mon_metrics.get("forecast_accuracy")
+        st.caption(
+            f"Thresholds — MAE Warn: ≤ {mon_thresh.get('mae_warning', 'N/A')} | MAE Crit: ≤ {mon_thresh.get('mae_critical', 'N/A')} | "
+            f"WAPE Warn: ≤ {float(mon_thresh.get('wape_warning', 0.25)) * 100:.0f}% | WAPE Crit: ≤ {float(mon_thresh.get('wape_critical', 0.40)) * 100:.0f}% • "
+            f"RMSE: {f'{rmse_v:.2f}' if isinstance(rmse_v, (int, float)) else 'N/A'} | "
+            f"Accuracy (1-WAPE): {f'{acc_v:.1f}%' if isinstance(acc_v, (int, float)) else 'N/A'} | "
+            f"R²: {f'{r2_v:.4f}' if isinstance(r2_v, (int, float)) else 'N/A'}"
+        )
+
 
 def render_top_header_bar():
     """Render modern enterprise top header bar with global search, date, live status, alerts, and profile."""

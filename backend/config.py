@@ -48,6 +48,10 @@ class Settings:
         jwt_secret_key: Optional[str] = None,
         api_base_url: Optional[str] = None,
         mlflow_tracking_uri: Optional[str] = None,
+        forecast_mae_warning_threshold: Optional[float] = None,
+        forecast_mae_critical_threshold: Optional[float] = None,
+        forecast_wape_warning_threshold: Optional[float] = None,
+        forecast_wape_critical_threshold: Optional[float] = None,
         validate: bool = True,
     ):
         # 1. Environment & Mode
@@ -127,6 +131,28 @@ class Settings:
             or "sqlite:///./mlflow.db"
         )
 
+        # 6b. Model Quality Monitoring Thresholds (Step 14 — unit-demand scale defaults)
+        self.forecast_mae_warning_threshold = self._parse_float_setting(
+            forecast_mae_warning_threshold,
+            "FORECAST_MAE_WARNING_THRESHOLD",
+            default=25.0,
+        )
+        self.forecast_mae_critical_threshold = self._parse_float_setting(
+            forecast_mae_critical_threshold,
+            "FORECAST_MAE_CRITICAL_THRESHOLD",
+            default=50.0,
+        )
+        self.forecast_wape_warning_threshold = self._parse_float_setting(
+            forecast_wape_warning_threshold,
+            "FORECAST_WAPE_WARNING_THRESHOLD",
+            default=0.25,
+        )
+        self.forecast_wape_critical_threshold = self._parse_float_setting(
+            forecast_wape_critical_threshold,
+            "FORECAST_WAPE_CRITICAL_THRESHOLD",
+            default=0.40,
+        )
+
         # 7. Uppercase property aliases matching specification
         self.PROJECT_NAME = self.project_name
         self.VERSION = self.version
@@ -138,9 +164,23 @@ class Settings:
         self.ENVIRONMENT = self.environment
         self.SECRET_KEY = self.secret_key
         self.JWT_SECRET_KEY = self.jwt_secret_key
+        self.FORECAST_MAE_WARNING_THRESHOLD = self.forecast_mae_warning_threshold
+        self.FORECAST_MAE_CRITICAL_THRESHOLD = self.forecast_mae_critical_threshold
+        self.FORECAST_WAPE_WARNING_THRESHOLD = self.forecast_wape_warning_threshold
+        self.FORECAST_WAPE_CRITICAL_THRESHOLD = self.forecast_wape_critical_threshold
 
         if validate:
             self.validate()
+
+    @staticmethod
+    def _parse_float_setting(explicit: Optional[float], env_key: str, default: float) -> float:
+        raw = explicit if explicit is not None else os.getenv(env_key, default)
+        try:
+            return float(raw)
+        except (ValueError, TypeError):
+            raise ValueError(
+                f"Configuration Error: Invalid {env_key} '{raw}'. Must be a valid number."
+            )
 
     def is_production(self) -> bool:
         """Return True if running in a production environment."""
@@ -204,6 +244,21 @@ class Settings:
         self.SECRET_KEY = validated_secret
         self.JWT_SECRET_KEY = validated_secret
 
+        # Validate Model Monitoring Thresholds (0 < warning <= critical)
+        for label, warn_val, crit_val in (
+            ("FORECAST_MAE", self.forecast_mae_warning_threshold, self.forecast_mae_critical_threshold),
+            ("FORECAST_WAPE", self.forecast_wape_warning_threshold, self.forecast_wape_critical_threshold),
+        ):
+            if warn_val <= 0 or crit_val <= 0:
+                raise ValueError(
+                    f"Configuration Error: '{label}_WARNING_THRESHOLD' and '{label}_CRITICAL_THRESHOLD' must be > 0."
+                )
+            if warn_val > crit_val:
+                raise ValueError(
+                    f"Configuration Error: '{label}_WARNING_THRESHOLD' ({warn_val}) cannot exceed "
+                    f"'{label}_CRITICAL_THRESHOLD' ({crit_val})."
+                )
+
     def __getitem__(self, key: str) -> Any:
         """Support dictionary-style access (e.g., settings['DATABASE_URL'])."""
         k = key.lower()
@@ -232,6 +287,10 @@ class Settings:
             "MAX_RECORDS": self.max_records,
             "ENVIRONMENT": self.environment,
             "IS_PRODUCTION": self.is_production(),
+            "FORECAST_MAE_WARNING_THRESHOLD": self.forecast_mae_warning_threshold,
+            "FORECAST_MAE_CRITICAL_THRESHOLD": self.forecast_mae_critical_threshold,
+            "FORECAST_WAPE_WARNING_THRESHOLD": self.forecast_wape_warning_threshold,
+            "FORECAST_WAPE_CRITICAL_THRESHOLD": self.forecast_wape_critical_threshold,
         }
 
 

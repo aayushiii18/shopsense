@@ -20,7 +20,7 @@ from app.models.customer import Customer
 from app.models.transaction import Transaction
 from app.core.dependencies import require_admin
 from app.schemas.health_schema import IntegrationStatusResponse
-from app.services import health_service
+from app.services import health_service, model_monitoring_service
 from backend.config import get_settings
 
 router = APIRouter(
@@ -160,3 +160,16 @@ def admin_health(request: Request, db: Session = Depends(get_db)):
     """
     route_paths = list(request.app.openapi().get("paths", {}).keys())
     return health_service.get_system_health(db=db, route_paths=route_paths)
+
+
+@router.get(
+    "/monitoring/models",
+    summary="Administrative Forecasting Model Quality & Drift Monitoring",
+)
+def admin_model_monitoring(db: Session = Depends(get_db)):
+    """
+    Return genuine latest InventoryForecast evaluation metrics (MAE, RMSE, WAPE, R²),
+    configured warning/critical thresholds, model version, evaluation timestamp,
+    promotion status, and historical audit runs. Requires ADMIN privileges.
+    """
+    return model_monitoring_service.get_latest_model_monitoring_status(db=db)

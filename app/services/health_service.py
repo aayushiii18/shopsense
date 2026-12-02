@@ -37,6 +37,7 @@ from app.models.product import Product
 from app.models.transaction import Transaction
 from app.models.workflow_audit import WorkflowAuditLog
 from app.schemas.health_schema import ComponentStatus
+from app.services import model_monitoring_service
 from backend.config import get_settings
 
 logger = logging.getLogger("shopsense.health")
@@ -200,8 +201,10 @@ def check_forecasting_api_health(
     db: Optional[Session],
     route_paths: Optional[List[str]] = None,
     forecast_model_path: Optional[str] = None,
+    mlflow_tracking_uri: Optional[str] = None,
+    monitoring_report: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Verify Forecasting API routes and forecast model loading status."""
+    """Verify Forecasting API routes, model artifact loading, and genuine model quality status."""
     t0 = time.perf_counter()
     if route_paths is not None and "/forecast/{month}" not in set(route_paths):
         return _build_component(
@@ -242,11 +245,38 @@ def check_forecasting_api_health(
             _VALIDATED_MODEL_CACHE.pop(abs_p, None)
             return False, type(exc).__name__
 
+    if monitoring_report is None:
+        try:
+            monitoring_report = model_monitoring_service.get_latest_model_monitoring_status(
+                db=db,
+                tracking_uri=mlflow_tracking_uri,
+                history_limit=5,
+            )
+        except Exception as exc:
+            logger.debug("Model monitoring inspection skipped: %s", type(exc).__name__)
+            monitoring_report = None
+
+    mon_status = str((monitoring_report or {}).get("status", "UNKNOWN")).upper()
+    mon_summary = (monitoring_report or {}).get("summary", "")
+
     # 1. Primary configured path check
     if os.path.exists(configured_abs):
         ok, err = _validate_model_file(configured_abs)
         latency_ms = (time.perf_counter() - t0) * 1000.0
         if ok:
+            if mon_status in ("WARNING", "CRITICAL"):
+                return _build_component(
+                    name="Forecasting API",
+                    status=ComponentStatus.DEGRADED,
+                    message=f"Forecasting API serving '{configured_rel}'; model monitoring {mon_status}: {mon_summary}",
+                    latency_ms=latency_ms,
+                    details={
+                        "configured_path": configured_rel,
+                        "configured_exists": True,
+                        "model_loaded": True,
+                        "model_monitoring": monitoring_report,
+                    },
+                )
             return _build_component(
                 name="Forecasting API",
                 status=ComponentStatus.HEALTHY,
@@ -256,6 +286,7 @@ def check_forecasting_api_health(
                     "configured_path": configured_rel,
                     "configured_exists": True,
                     "model_loaded": True,
+                    "model_monitoring": monitoring_report,
                 },
             )
         return _build_component(
@@ -268,6 +299,7 @@ def check_forecasting_api_health(
                 "configured_exists": True,
                 "model_loaded": False,
                 "error_type": err,
+                "model_monitoring": monitoring_report,
             },
         )
 
@@ -276,12 +308,13 @@ def check_forecasting_api_health(
         ok, err = _validate_model_file(legacy_fallback_abs)
         latency_ms = (time.perf_counter() - t0) * 1000.0
         if ok:
+            drift_note = f" Monitoring {mon_status}: {mon_summary}" if mon_status in ("WARNING", "CRITICAL") else ""
             return _build_component(
                 name="Forecasting API",
                 status=ComponentStatus.DEGRADED,
                 message=(
                     f"Configured forecast model missing at '{configured_rel}'; "
-                    f"operating via fallback '{legacy_fallback_rel}'."
+                    f"operating via fallback '{legacy_fallback_rel}'.{drift_note}"
                 ),
                 latency_ms=latency_ms,
                 details={
@@ -290,6 +323,7 @@ def check_forecasting_api_health(
                     "fallback_path": legacy_fallback_rel,
                     "fallback_exists": True,
                     "model_loaded": True,
+                    "model_monitoring": monitoring_report,
                 },
             )
 
@@ -304,6 +338,7 @@ def check_forecasting_api_health(
             "configured_path": configured_rel,
             "configured_exists": False,
             "model_loaded": False,
+            "model_monitoring": monitoring_report,
         },
     )
 
@@ -703,6 +738,15 @@ def get_system_health(
     Failure of one check never aborts checks on remaining components.
     """
     settings = get_settings()
+    try:
+        monitoring_report = model_monitoring_service.get_latest_model_monitoring_status(
+            db=db,
+            tracking_uri=mlflow_tracking_uri,
+            history_limit=5,
+        )
+    except Exception as exc:
+        logger.debug("Model monitoring report unavailable in get_system_health: %s", type(exc).__name__)
+        monitoring_report = None
 
     components: Dict[str, Dict[str, Any]] = {}
     check_fns = [
@@ -711,7 +755,11 @@ def get_system_health(
         (
             "forecasting_api",
             lambda: check_forecasting_api_health(
-                db, route_paths=route_paths, forecast_model_path=forecast_model_path
+                db,
+                route_paths=route_paths,
+                forecast_model_path=forecast_model_path,
+                mlflow_tracking_uri=mlflow_tracking_uri,
+                monitoring_report=monitoring_report,
             ),
         ),
         (
@@ -761,4 +809,5 @@ def get_system_health(
         "version": settings.version,
         "timestamp": _now_iso(),
         "components": components,
+        "model_monitoring": monitoring_report,
     }

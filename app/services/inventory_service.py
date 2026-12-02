@@ -572,8 +572,14 @@ def forecast_product_demand(db: Session, product_id: int, forecast_days: int = 1
         rmse = float(np.sqrt(np.mean((y_test - y_pred_test) ** 2)))
         sum_y_test = float(np.sum(y_test))
         wape = float(np.sum(np.abs(y_test - y_pred_test)) / sum_y_test) if sum_y_test > 0 else 0.0
+        if len(y_test) >= 2 and float(np.var(y_test)) > 0:
+            ss_res = float(np.sum((y_test - y_pred_test) ** 2))
+            ss_tot = float(np.sum((y_test - float(np.mean(y_test))) ** 2))
+            r2_val: Optional[float] = round(1.0 - (ss_res / ss_tot), 4) if ss_tot > 0 else None
+        else:
+            r2_val = None
     else:
-        mae, rmse, wape = 0.0, 0.0, 0.0
+        mae, rmse, wape, r2_val = 0.0, 0.0, 0.0, None
 
     # Refit on all historical data for forward forecasting
     XtX_full = X.T @ X + reg_lambda * np.eye(X.shape[1])
@@ -616,6 +622,7 @@ def forecast_product_demand(db: Session, product_id: int, forecast_days: int = 1
             "mae": round(mae, 3),
             "rmse": round(rmse, 3),
             "wape": round(wape, 4),
+            "r2": r2_val,
             "train_samples": n_train,
             "test_samples": len(y_test),
             "split_type": "Chronological 80/20 (Zero Data Leakage)",
@@ -645,16 +652,28 @@ def train_and_save_monthly_inventory_model(
 
     if db is not None:
         try:
-            txns = db.query(Transaction.quantity, Transaction.transaction_date).all()
+            txns = (
+                db.query(Transaction.quantity, Transaction.transaction_date)
+                .filter(Transaction.transaction_date.isnot(None))
+                .order_by(Transaction.transaction_date.asc())
+                .all()
+            )
             if txns:
                 df = pd.DataFrame([
-                    {"quantity": int(t.quantity), "month": t.transaction_date.month}
-                    for t in txns if t.transaction_date is not None
+                    {
+                        "quantity": int(t.quantity),
+                        "year": t.transaction_date.year,
+                        "month": t.transaction_date.month,
+                    }
+                    for t in txns
                 ])
-                if not df.empty and df["month"].nunique() >= 2:
-                    agg = df.groupby("month")["quantity"].sum().to_dict()
-                    for m, q in agg.items():
-                        monthly_data[m] = float(q)
+                if not df.empty:
+                    # Aggregate by (year, month) first so multi-year data averages rather than sums across years
+                    ym_sum = df.groupby(["year", "month"], as_index=False)["quantity"].sum()
+                    if len(ym_sum) >= 2:
+                        agg = ym_sum.groupby("month")["quantity"].mean().to_dict()
+                        for m, q in agg.items():
+                            monthly_data[int(m)] = float(q)
         except Exception:
             pass
 

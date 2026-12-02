@@ -189,6 +189,22 @@ def run_analytical_pipeline(db: Optional[Session] = None) -> Dict[str, Any]:
             from track_inventory import train_and_track_inventory_model
             n_est = int(os.getenv("PIPELINE_N_ESTIMATORS", "100"))
             mlflow_res = train_and_track_inventory_model(db=db, register=True, n_estimators=n_est)
+            monitoring_info = mlflow_res.get("monitoring") or {}
+            mon_status = monitoring_info.get("status", "UNKNOWN")
+            if mon_status == "CRITICAL":
+                logger.error(
+                    "Model monitoring CRITICAL breach for %s (version=%s): %s",
+                    mlflow_res.get("model_name"),
+                    mlflow_res.get("model_version"),
+                    monitoring_info.get("summary"),
+                )
+            elif mon_status == "WARNING":
+                logger.warning(
+                    "Model monitoring WARNING for %s (version=%s): %s",
+                    mlflow_res.get("model_name"),
+                    mlflow_res.get("model_version"),
+                    monitoring_info.get("summary"),
+                )
             task_details["inventory_forecasting_retraining"] = {
                 "status": "SUCCESS",
                 "duration_seconds": round(time.time() - task_t0, 3),
@@ -198,7 +214,9 @@ def run_analytical_pipeline(db: Optional[Session] = None) -> Dict[str, Any]:
                     "mlflow_run_id": mlflow_res.get("run_id"),
                     "registered_model": mlflow_res.get("model_name"),
                     "registered_version": mlflow_res.get("model_version"),
+                    "model_promoted": mlflow_res.get("model_promoted"),
                     "metrics": mlflow_res.get("metrics"),
+                    "monitoring": monitoring_info,
                 },
             }
         except Exception as e:

@@ -38,3 +38,7 @@ class IntegrationStatusResponse(BaseModel):
         ...,
         description="Health states for Database, Sales API, Forecasting API, Recommendation API, MLflow, Workflows, and App",
     )
+    model_monitoring: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Latest genuine model-quality monitoring status, metrics, thresholds, and alerts",
+    )
