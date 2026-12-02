@@ -1,22 +1,27 @@
-# Dockerfile.backend — ShopSense FastAPI Backend Service
-# Stage 8: Docker, Containerization, CI/CD & Final System Integration
+# Dockerfile.backend — ShopSense FastAPI Backend & MLflow Service
+# Milestone 4, Phase C (Step 16): Non-root container hardening, persistent volumes & readiness check.
 
 FROM python:3.10-slim
 
-# Prevent Python from writing .pyc files and enable unbuffered logging
+# Prevent Python from writing .pyc files, flush stdout/stderr immediately, set container defaults
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
-    PORT=8000
+    PORT=8000 \
+    ENVIRONMENT=production \
+    FORECAST_MODEL_PATH=models/inventory_model.pkl \
+    RECOMMENDATION_MODEL_PATH=models/recommender.pkl \
+    LOG_DIR=/app/logs \
+    LOG_FILE_NAME=shopsense-backend.log
 
 WORKDIR /app
 
-# Install minimal OS utilities for network healthchecks
+# Install minimal OS utilities required for container health probes
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Create dedicated unprivileged application user
+# Create dedicated unprivileged application user & group (UID/GID 10001)
 RUN groupadd -g 10001 appuser && \
     useradd -u 10001 -g appuser -d /app -s /bin/bash appuser
 
@@ -25,19 +30,22 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy application code and dataset files
-COPY . .
+# Copy application code and runtime CSV datasets cleanly owned by appuser
+COPY --chown=appuser:appuser . .
 
-# Grant non-root user ownership and executable permissions
-RUN chown -R appuser:appuser /app && \
+# Pre-create persistent mount directories (models, logs, MLflow store/artifacts) with appuser ownership
+# so empty Docker named volumes inherit UID/GID 10001 permissions automatically.
+RUN mkdir -p /app/models /app/logs /app/data /mlflow /mlflow/artifacts && \
+    chown -R appuser:appuser /app /mlflow && \
+    chmod 755 /app /app/models /app/logs /app/data /mlflow /mlflow/artifacts && \
     chmod +x /app/docker-entrypoint.sh
 
 USER appuser
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=15s \
-    CMD curl -f http://localhost:8000/docs || exit 1
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=30s \
+    CMD curl -fsS http://localhost:8000/health/ready || exit 1
 
 ENTRYPOINT ["python", "docker_entrypoint.py"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

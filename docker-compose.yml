@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
   db:
     image: postgres:15-alpine
@@ -7,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}
       POSTGRES_DB: ${POSTGRES_DB:-shopsense}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -18,57 +16,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    networks:
-      - shopsense-network
-
-  backend:
-    build:
-      context: .
-      dockerfile: Dockerfile.backend
-    container_name: shopsense-backend
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      mlflow:
-        condition: service_started
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgrespassword}@db:5432/${POSTGRES_DB:-shopsense}
-      MLFLOW_TRACKING_URI: http://mlflow:5000
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@shopsense.internal}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-AdminSecure123!}
-      SECRET_KEY: ${SECRET_KEY:-shopsense-dev-insecure-key-change-in-production}
-    ports:
-      - "8000:8000"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-    networks:
-      - shopsense-network
-
-  dashboard:
-    build:
-      context: .
-      dockerfile: Dockerfile.dashboard
-    container_name: shopsense-dashboard
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    environment:
-      API_BASE_URL: http://backend:8000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgrespassword}@db:5432/${POSTGRES_DB:-shopsense}
-    ports:
-      - "8501:8501"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+      start_period: 10s
     networks:
       - shopsense-network
 
@@ -77,6 +25,7 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     container_name: shopsense-mlflow
+    user: "10001:10001"
     restart: unless-stopped
     entrypoint: []
     command: >
@@ -85,16 +34,97 @@ services:
       --default-artifact-root /mlflow/artifacts
       --host 0.0.0.0
       --port 5000
+    environment:
+      LOG_DIR: /app/logs
     volumes:
       - mlflow_data:/mlflow
     ports:
-      - "5000:5000"
+      - "${MLFLOW_PORT:-5000}:5000"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/api/2.0/mlflow/experiments/search?max_results=1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
+    networks:
+      - shopsense-network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: shopsense-backend
+    user: "10001:10001"
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}@db:5432/${POSTGRES_DB:-shopsense}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      FORECAST_MODEL_PATH: ${FORECAST_MODEL_PATH:-models/inventory_model.pkl}
+      RECOMMENDATION_MODEL_PATH: ${RECOMMENDATION_MODEL_PATH:-models/recommender.pkl}
+      LOG_DIR: /app/logs
+      LOG_FILE_NAME: shopsense-backend.log
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SECRET_KEY: ${SECRET_KEY:-${JWT_SECRET_KEY:?SECRET_KEY or JWT_SECRET_KEY must be set in .env or environment (min 32 chars in production)}}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-${SECRET_KEY:?SECRET_KEY or JWT_SECRET_KEY must be set in .env or environment (min 32 chars in production)}}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@shopsense.internal}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env or environment}
+      ALLOW_LEGACY_TEST_BYPASS: "false"
+    volumes:
+      - models_data:/app/models
+      - logs_data:/app/logs
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 30s
+    networks:
+      - shopsense-network
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    container_name: shopsense-dashboard
+    user: "10001:10001"
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      API_BASE_URL: http://backend:8000
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_UI_URL: ${MLFLOW_UI_URL:-http://localhost:5000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}@db:5432/${POSTGRES_DB:-shopsense}
+      FORECAST_MODEL_PATH: ${FORECAST_MODEL_PATH:-models/inventory_model.pkl}
+      RECOMMENDATION_MODEL_PATH: ${RECOMMENDATION_MODEL_PATH:-models/recommender.pkl}
+      LOG_DIR: /app/logs
+      LOG_FILE_NAME: shopsense-dashboard.log
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SECRET_KEY: ${SECRET_KEY:-${JWT_SECRET_KEY:?SECRET_KEY or JWT_SECRET_KEY must be set in .env or environment (min 32 chars in production)}}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-${SECRET_KEY:?SECRET_KEY or JWT_SECRET_KEY must be set in .env or environment (min 32 chars in production)}}
+      ALLOW_LEGACY_TEST_BYPASS: "false"
+    volumes:
+      - models_data:/app/models:ro
+      - logs_data:/app/logs
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks:
       - shopsense-network
 
@@ -103,6 +133,10 @@ volumes:
     name: shopsense-postgres-data
   mlflow_data:
     name: shopsense-mlflow-data
+  models_data:
+    name: shopsense-models-data
+  logs_data:
+    name: shopsense-logs-data
 
 networks:
   shopsense-network:

@@ -1,12 +1,17 @@
 # Dockerfile.dashboard — ShopSense Streamlit Dashboard Service
-# Stage 8: Docker, Containerization, CI/CD & Final System Integration
+# Milestone 4, Phase C (Step 16): Non-root container hardening, log/model dirs & readiness check.
 
 FROM python:3.10-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
-    PORT=8501
+    PORT=8501 \
+    ENVIRONMENT=production \
+    FORECAST_MODEL_PATH=models/inventory_model.pkl \
+    RECOMMENDATION_MODEL_PATH=models/recommender.pkl \
+    LOG_DIR=/app/logs \
+    LOG_FILE_NAME=shopsense-dashboard.log
 
 WORKDIR /app
 
@@ -21,15 +26,17 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY --chown=appuser:appuser . .
 
-RUN chown -R appuser:appuser /app
+RUN mkdir -p /app/models /app/logs /app/data && \
+    chown -R appuser:appuser /app /app/models /app/logs /app/data && \
+    chmod 755 /app /app/models /app/logs /app/data
 
 USER appuser
 
 EXPOSE 8501
 
-HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=15s \
-    CMD curl -f http://localhost:8501/_stcore/health || exit 1
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=20s \
+    CMD curl -fsS http://localhost:8501/_stcore/health || exit 1
 
 CMD ["streamlit", "run", "dashboard/dashboard.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true", "--browser.gatherUsageStats=false"]

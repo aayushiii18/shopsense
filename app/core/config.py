@@ -27,6 +27,7 @@ INSECURE_SECRET_DEFAULTS: frozenset[str] = frozenset(
         "shopsense-dev-insecure-key-change-in-production",
         "replace-with-a-secure-32-byte-hex-secret-in-production",
         "replace-with-a-secure-random-key-at-least-32-characters-long",
+        "change-me-generate-a-random-32-plus-character-secret-key",
         "changeme",
         "secret",
         "default",
@@ -110,9 +111,15 @@ def resolve_jwt_secret(
         else os.getenv("SECRET_KEY", "")
     ).strip()
 
+    is_prod = is_production_environment(environment)
     chosen: Optional[str] = None
     if jwt_raw and app_raw:
         if jwt_raw != app_raw:
+            if validate and is_prod:
+                raise ValueError(
+                    "Configuration Error: Both 'JWT_SECRET_KEY' and 'SECRET_KEY' are configured "
+                    "in production with different values. Align both or configure only one."
+                )
             if is_insecure_secret(jwt_raw) and not is_insecure_secret(app_raw):
                 logger.warning(
                     "JWT_SECRET_KEY is weak/default while SECRET_KEY is strong; using SECRET_KEY."

@@ -34,7 +34,7 @@ def _is_legacy_test_client(request: Request) -> bool:
     reverse-proxied or auth-enforced requests.
     """
     env = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "development").strip().lower()
-    if env == "production":
+    if env in {"production", "prod"}:
         return False
 
     if request.headers.get("X-Enforce-Auth", "").lower() == "true":

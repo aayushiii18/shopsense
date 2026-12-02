@@ -112,6 +112,12 @@ class Settings:
         self.database_url = raw_db_url
 
         # 6. Ancillary System Settings (unified SECRET_KEY / JWT_SECRET_KEY resolution)
+        self._explicit_secret_key = (
+            secret_key if secret_key is not None else os.getenv("SECRET_KEY", "")
+        ).strip()
+        self._explicit_jwt_secret_key = (
+            jwt_secret_key if jwt_secret_key is not None else os.getenv("JWT_SECRET_KEY", "")
+        ).strip()
         resolved_secret = resolve_jwt_secret(
             jwt_secret_override=jwt_secret_key,
             secret_override=secret_key,
@@ -236,8 +242,18 @@ class Settings:
                 self.DATABASE_URL = fallback
 
         # Validate Secret Key strictly in production (after DATABASE_URL invariants)
+        if (
+            self.is_production()
+            and self._explicit_secret_key
+            and self._explicit_jwt_secret_key
+            and self._explicit_secret_key != self._explicit_jwt_secret_key
+        ):
+            raise ValueError(
+                "Configuration Error: Both 'JWT_SECRET_KEY' and 'SECRET_KEY' are configured "
+                "in production with different values. Align both or configure only one."
+            )
         validated_secret = validate_secret_value(self.secret_key, environment=self.environment)
-        if not self.secret_key:
+        if not self.secret_key and not self.is_production():
             validated_secret = DEV_FALLBACK_JWT_SECRET
         self.secret_key = validated_secret
         self.jwt_secret_key = validated_secret

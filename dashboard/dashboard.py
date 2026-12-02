@@ -54,6 +54,11 @@ from dashboard.ui_theme import (
 )
 from dashboard.executive_bi import render_executive_bi_dashboard
 
+if "pytest" not in sys.modules:
+    from app.core.logging_config import setup_logging
+
+    setup_logging()
+
 
 # ── API Config ────────────────────────────────────────────────────────────────
 def _get_api_base() -> str:
@@ -854,10 +859,11 @@ with st.sidebar:
 
     if current_role == "ADMIN":
         mlflow_ui_url = os.getenv("MLFLOW_UI_URL") or "http://127.0.0.1:5000"
+        public_api_url = (os.getenv("PUBLIC_API_URL") or API_BASE).rstrip("/")
         st.markdown(
             f"""
             <div style="font-size:0.75rem; color:#94A3B8; margin-top:6px; line-height:1.7;">
-                <div>🔗 <a href="{html.escape(API_BASE)}/docs" target="_blank" style="color:#7DD3FC; text-decoration:none;">Swagger API Docs (8000) ↗</a></div>
+                <div>🔗 <a href="{html.escape(public_api_url)}/docs" target="_blank" style="color:#7DD3FC; text-decoration:none;">Swagger API Docs (8000) ↗</a></div>
                 <div>🧪 <a href="{html.escape(mlflow_ui_url)}" target="_blank" style="color:#7DD3FC; text-decoration:none;">MLflow Tracking UI (5000) ↗</a></div>
             </div>
             """,

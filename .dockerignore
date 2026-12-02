@@ -1,15 +1,51 @@
+# Version control & IDE
 .git
 .github
-.pytest_cache
-__pycache__
+.gitignore
+.devcontainer
+
+# Python caches & virtual environments
+__pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Secrets & environment overrides
 .env
-*.db
-mlruns
-.venv
-venv
-.devcontainer
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# Tests, load tests & benchmarks (not needed at container runtime)
+tests/
+benchmarks/
 locustfile.py
-data/consistency_report.json
+run_performance_tests.py
+data/benchmarks/
+
+# Local databases, logs & generated artifacts (persisted via Docker volumes instead)
+*.db
+*.sqlite
+*.sqlite3
+logs/
 *.log
+*.log.*
+mlruns/
+mlartifacts/
+models/*.pkl
+stockpilot_scheduler.lock
+data/*.db
+data/*.json
+
+# Documentation
+docs/
+*.md

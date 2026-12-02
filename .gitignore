@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 *.db
 __pycache__/
 *.py[cod]
@@ -7,6 +9,7 @@ __pycache__/
 venv/
 .streamlit/secrets.toml
 mlruns/
+mlartifacts/
 *.pkl
 data/benchmarks/*.csv
 data/benchmarks/*.parquet
