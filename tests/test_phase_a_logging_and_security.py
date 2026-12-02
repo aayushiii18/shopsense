@@ -10,11 +10,13 @@ Covers:
   6. ADMIN-only RBAC authorization on GET /analytics/pipeline/audit and POST /analytics/pipeline/run.
 """
 
+import io
 import logging
 from unittest.mock import patch
 
 import jwt
 import pytest
+import uvicorn.logging
 from fastapi.testclient import TestClient
 
 from app.core.config import (
@@ -23,6 +25,8 @@ from app.core.config import (
     resolve_jwt_secret,
 )
 from app.core.logging_config import (
+    SecretRedactionFilter,
+    get_request_id,
     redact_sensitive_text,
     setup_logging,
     shutdown_logging,
@@ -346,3 +350,213 @@ def test_09_pipeline_endpoints_reject_unauthenticated_and_non_admin_users(client
         audit_resp = client.get("/analytics/pipeline/audit?limit=5", headers=admin_headers)
         assert audit_resp.status_code == 200
         assert isinstance(audit_resp.json(), list)
+
+
+# ── 5. Uvicorn AccessFormatter Compatibility & Preserved Logging Contracts ────
+
+def test_10_uvicorn_access_formatter_receives_original_five_arg_tuple(isolated_logging):
+    setup_logging(
+        log_level="INFO",
+        log_dir=isolated_logging / "uvicorn_logs",
+        log_file_name="shopsense.log",
+        force=True,
+    )
+
+    msg_fmt = '%s - "%s %s HTTP/%s" %d'
+    expected_args = ("127.0.0.1:48688", "GET", "/health/ready", "1.1", 200)
+
+    uvicorn_access_logger = logging.getLogger("uvicorn.access")
+    record = uvicorn_access_logger.makeRecord(
+        name="uvicorn.access",
+        level=logging.INFO,
+        fn="h11_impl.py",
+        lno=473,
+        msg=msg_fmt,
+        args=expected_args,
+        exc_info=None,
+    )
+
+    # Third-party formatters (e.g. Uvicorn AccessFormatter) require original msg & 5-tuple args intact
+    assert record.msg == msg_fmt
+    assert isinstance(record.args, tuple)
+    assert len(record.args) == 5
+    assert record.args == expected_args
+    assert hasattr(record, "request_id")
+
+    formatter = uvicorn.logging.AccessFormatter(
+        '%(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s',
+        use_colors=False,
+    )
+    formatted = formatter.format(record)
+    assert '127.0.0.1:48688 - "GET /health/ready HTTP/1.1" 200 OK' in formatted
+
+    # End-to-end emission through a uvicorn.access StreamHandler must not raise ValueError
+    stream = io.StringIO()
+    access_handler = logging.StreamHandler(stream)
+    access_handler.setFormatter(formatter)
+
+    orig_handlers = list(uvicorn_access_logger.handlers)
+    orig_propagate = uvicorn_access_logger.propagate
+    orig_level = uvicorn_access_logger.level
+    orig_raise = logging.raiseExceptions
+    try:
+        uvicorn_access_logger.handlers = [access_handler]
+        uvicorn_access_logger.propagate = False
+        uvicorn_access_logger.setLevel(logging.INFO)
+        logging.raiseExceptions = True
+        uvicorn_access_logger.info(msg_fmt, *expected_args)
+    finally:
+        uvicorn_access_logger.handlers = orig_handlers
+        uvicorn_access_logger.propagate = orig_propagate
+        uvicorn_access_logger.setLevel(orig_level)
+        logging.raiseExceptions = orig_raise
+
+    emitted = stream.getvalue()
+    assert '127.0.0.1:48688 - "GET /health/ready HTTP/1.1" 200 OK' in emitted
+
+    # Named dict formatting args for third-party loggers must likewise remain intact
+    dict_logger = logging.getLogger("thirdparty.structured")
+    dict_args = {"user": "alice", "token": "dictSecret999"}
+    dict_record = dict_logger.makeRecord(
+        name="thirdparty.structured",
+        level=logging.INFO,
+        fn="",
+        lno=0,
+        msg="User %(user)s token=%(token)s",
+        args=dict_args,
+        exc_info=None,
+    )
+    assert dict_record.args == dict_args
+    assert dict_record.getMessage() == "User alice token=[REDACTED]"
+    assert "dictSecret999" not in dict_record.getMessage()
+
+
+def test_11_secret_redaction_preserves_args_and_scrubs_application_logs(isolated_logging, caplog):
+    log_dir = isolated_logging / "app_redact_logs"
+    log_path = setup_logging(
+        log_level="INFO",
+        log_dir=log_dir,
+        log_file_name="shopsense.log",
+        force=True,
+    )
+    assert log_path is not None
+
+    sample_jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5OSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    app_logger = logging.getLogger("shopsense.app_redact_regression")
+
+    record = app_logger.makeRecord(
+        name="shopsense.app_redact_regression",
+        level=logging.INFO,
+        fn="",
+        lno=0,
+        msg="Auth check password=%s db=%s",
+        args=("AppSecretPass!77", "postgresql://postgres:PgPass99@db:5432/shopsense"),
+        exc_info=None,
+    )
+    assert record.args == ("AppSecretPass!77", "postgresql://postgres:PgPass99@db:5432/shopsense")
+    rendered = record.getMessage()
+    assert "AppSecretPass!77" not in rendered
+    assert "PgPass99" not in rendered
+    assert "password=[REDACTED]" in rendered
+    assert "postgresql://postgres:[REDACTED]@db:5432/shopsense" in rendered
+
+    with caplog.at_level(logging.INFO):
+        app_logger.info(
+            "Login attempt password=%s auth=%s jwt=%s db=%s",
+            "AppSecretPass!77",
+            f"Bearer {sample_jwt}",
+            sample_jwt,
+            "postgresql://postgres:PgPass99@db:5432/shopsense",
+        )
+
+    shutdown_logging()
+    file_text = log_path.read_text(encoding="utf-8")
+    for output in (caplog.text, file_text):
+        assert "AppSecretPass!77" not in output
+        assert sample_jwt not in output
+        assert "PgPass99" not in output
+        assert "[REDACTED]" in output
+
+    # SecretRedactionFilter on manual LogRecord must also scrub without wiping record.args
+    manual_record = logging.LogRecord(
+        name="shopsense.manual",
+        level=logging.ERROR,
+        pathname="",
+        lineno=0,
+        msg="Secret header authorization=%s",
+        args=("Bearer manual-token-xyz",),
+        exc_info=None,
+    )
+    manual_record.exc_text = "RuntimeError: password=TracePass123!"
+    assert SecretRedactionFilter().filter(manual_record) is True
+    assert manual_record.args == ("Bearer manual-token-xyz",)
+    assert "manual-token-xyz" not in manual_record.getMessage()
+    assert "TracePass123!" not in manual_record.exc_text
+    assert "[REDACTED]" in manual_record.exc_text
+
+
+def test_12_request_logging_propagates_and_resets_request_ids(client, isolated_logging):
+    log_dir = isolated_logging / "req_id_logs"
+    log_path = setup_logging(
+        log_level="INFO",
+        log_dir=log_dir,
+        log_file_name="shopsense.log",
+        force=True,
+    )
+    assert log_path is not None
+    assert get_request_id() == "-"
+
+    r1 = client.get("/health/live", headers={"X-Request-ID": "req-trace-abc123"})
+    assert r1.status_code == 200
+    assert r1.headers.get("X-Request-ID") == "req-trace-abc123"
+    assert get_request_id() == "-"
+
+    # Control characters / spaces must be sanitized cleanly before logging
+    r2 = client.get("/health/live", headers={"X-Request-ID": "req bad!@/id_456"})
+    assert r2.status_code == 200
+    assert r2.headers.get("X-Request-ID") == "reqbadid_456"
+    assert get_request_id() == "-"
+
+    logging.getLogger("shopsense.post_req").info("Outside request context check")
+    shutdown_logging()
+
+    log_text = log_path.read_text(encoding="utf-8")
+    assert "[req=req-trace-abc123]" in log_text
+    assert "[req=reqbadid_456]" in log_text
+    assert "[req=-] shopsense.post_req: Outside request context check" in log_text
+
+
+def test_13_rotating_file_logging_works_with_custom_filename_and_rotation(isolated_logging):
+    log_dir = isolated_logging / "rot_custom_logs"
+    log_path = setup_logging(
+        log_level="INFO",
+        log_dir=log_dir,
+        log_file_name="shopsense-backend.log",
+        max_bytes=240,
+        backup_count=2,
+        force=True,
+    )
+    assert log_path == log_dir / "shopsense-backend.log"
+
+    rot_logger = logging.getLogger("shopsense.rotation_regression")
+    for idx in range(25):
+        rot_logger.info(
+            "Rotation check seq=%02d password=%s",
+            idx,
+            f"RotateSecret_{idx}",
+        )
+
+    shutdown_logging()
+
+    assert (log_dir / "shopsense-backend.log").exists()
+    assert (log_dir / "shopsense-backend.log.1").exists()
+    assert (log_dir / "shopsense-backend.log.2").exists()
+    assert not (log_dir / "shopsense-backend.log.3").exists()
+
+    combined = "".join(
+        (log_dir / name).read_text(encoding="utf-8")
+        for name in ("shopsense-backend.log", "shopsense-backend.log.1", "shopsense-backend.log.2")
+    )
+    assert "[INFO] [req=-] shopsense.rotation_regression:" in combined
+    assert "RotateSecret_" not in combined
+    assert "password=[REDACTED]" in combined
