@@ -28,9 +28,18 @@ from app.core.config import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     REFRESH_TOKEN_EXPIRE_DAYS,
     BCRYPT_ROUNDS,
+    get_jwt_secret_key,
 )
 
 logger = logging.getLogger(__name__)
+_INITIAL_JWT_SECRET = JWT_SECRET_KEY
+
+
+def _get_signing_key() -> str:
+    """Resolve active signing secret dynamically while honoring explicit test monkeypatches."""
+    if JWT_SECRET_KEY != _INITIAL_JWT_SECRET:
+        return JWT_SECRET_KEY
+    return get_jwt_secret_key()
 
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -119,7 +128,7 @@ def create_access_token(
         "jti": jti,
     }
 
-    return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+    return jwt.encode(payload, _get_signing_key(), algorithm=JWT_ALGORITHM)
 
 
 def create_refresh_token(
@@ -149,7 +158,7 @@ def create_refresh_token(
         "jti": jti,
     }
 
-    token_str = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+    token_str = jwt.encode(payload, _get_signing_key(), algorithm=JWT_ALGORITHM)
     token_digest = hash_token(token_str)
     # Return naive UTC datetime for DB storage compatibility
     expire_naive = expire.astimezone(timezone.utc).replace(tzinfo=None)
@@ -162,7 +171,7 @@ def decode_token(token: str, expected_type: Optional[str] = None) -> Dict[str, A
     Validates signature, expiration, and optionally token type ('access' or 'refresh').
     """
     try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        payload = jwt.decode(token, _get_signing_key(), algorithms=[JWT_ALGORITHM])
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -193,6 +202,16 @@ def decode_token(token: str, expected_type: Optional[str] = None) -> Dict[str, A
         )
 
     return payload
+
+
+def decode_expired_refresh_token(token: str) -> Dict[str, Any]:
+    """Decode and signature-verify a refresh token ignoring expiration for logout revocation."""
+    return jwt.decode(
+        token,
+        _get_signing_key(),
+        algorithms=[JWT_ALGORITHM],
+        options={"verify_exp": False},
+    )
 
 
 # ── Interim Loopback Gate Preservation ──────────────────────────────────────

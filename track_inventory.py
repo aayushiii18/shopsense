@@ -28,8 +28,7 @@ import mlflow
 import mlflow.sklearn
 from mlflow.tracking import MlflowClient
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+# Logger configured centrally by CLI entrypoint or app startup
 logger = logging.getLogger("track_inventory")
 
 
@@ -449,6 +448,9 @@ def load_registered_inventory_model(
 
 
 if __name__ == "__main__":
+    from app.core.logging_config import setup_logging
+
+    setup_logging()
     print("=" * 70)
     print("StockPilot — Inventory Forecasting Experiment Tracking with MLflow")
     print("=" * 70)

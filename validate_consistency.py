@@ -5,11 +5,13 @@ validate_consistency.py — Standalone CLI runner for Dashboard Data-Consistency
 import os
 import sys
 import json
+from app.core.logging_config import setup_logging
 from app.database import SessionLocal
 from app.services.consistency_validator import run_consistency_validation
 
 
 def main():
+    setup_logging()
     print("=" * 75)
     print("StockPilot - Dashboard & Database Data-Consistency Validation")
     print("=" * 75)

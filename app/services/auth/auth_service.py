@@ -21,7 +21,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, JWT_SECRET_KEY, JWT_ALGORITHM
+from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES
 from app.core.security import (
     hash_password,
     verify_password,
@@ -29,6 +29,7 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    decode_expired_refresh_token,
     revoke_access_jti,
 )
 from app.models.user import User, RefreshToken, UserRole
@@ -392,12 +393,7 @@ class AuthService:
             # Allow revoking a cryptographically valid but expired refresh token by hash
             if "expired" in (exc.detail or "").lower():
                 try:
-                    payload = jwt.decode(
-                        refresh_token_str,
-                        JWT_SECRET_KEY,
-                        algorithms=[JWT_ALGORITHM],
-                        options={"verify_exp": False},
-                    )
+                    payload = decode_expired_refresh_token(refresh_token_str)
                 except jwt.InvalidTokenError as jwt_exc:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,

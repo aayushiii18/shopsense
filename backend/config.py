@@ -17,6 +17,12 @@ import logging
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 
+from app.core.config import (
+    DEV_FALLBACK_JWT_SECRET,
+    resolve_jwt_secret,
+    validate_secret_value,
+)
+
 # Ensure .env is loaded if present
 load_dotenv()
 
@@ -39,6 +45,7 @@ class Settings:
         max_records: Optional[int] = None,
         environment: Optional[str] = None,
         secret_key: Optional[str] = None,
+        jwt_secret_key: Optional[str] = None,
         api_base_url: Optional[str] = None,
         mlflow_tracking_uri: Optional[str] = None,
         validate: bool = True,
@@ -100,12 +107,15 @@ class Settings:
                 raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
         self.database_url = raw_db_url
 
-        # 6. Ancillary System Settings
-        self.secret_key = (
-            secret_key
-            or os.getenv("SECRET_KEY")
-            or "shopsense-dev-insecure-key-change-in-production"
+        # 6. Ancillary System Settings (unified SECRET_KEY / JWT_SECRET_KEY resolution)
+        resolved_secret = resolve_jwt_secret(
+            jwt_secret_override=jwt_secret_key,
+            secret_override=secret_key,
+            environment=self.environment,
+            validate=False,
         )
+        self.secret_key = resolved_secret
+        self.jwt_secret_key = resolved_secret
         self.api_base_url = (
             api_base_url
             or os.getenv("API_BASE_URL")
@@ -126,6 +136,8 @@ class Settings:
         self.RECOMMENDER_MODEL_PATH = self.recommender_model_path
         self.MAX_RECORDS = self.max_records
         self.ENVIRONMENT = self.environment
+        self.SECRET_KEY = self.secret_key
+        self.JWT_SECRET_KEY = self.jwt_secret_key
 
         if validate:
             self.validate()
@@ -182,6 +194,15 @@ class Settings:
                 )
                 self.database_url = fallback
                 self.DATABASE_URL = fallback
+
+        # Validate Secret Key strictly in production (after DATABASE_URL invariants)
+        validated_secret = validate_secret_value(self.secret_key, environment=self.environment)
+        if not self.secret_key:
+            validated_secret = DEV_FALLBACK_JWT_SECRET
+        self.secret_key = validated_secret
+        self.jwt_secret_key = validated_secret
+        self.SECRET_KEY = validated_secret
+        self.JWT_SECRET_KEY = validated_secret
 
     def __getitem__(self, key: str) -> Any:
         """Support dictionary-style access (e.g., settings['DATABASE_URL'])."""

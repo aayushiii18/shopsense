@@ -13,6 +13,8 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.core.config import get_jwt_secret_key, is_production_environment
+from app.core.logging_config import http_request_logging_middleware, setup_logging
 from app.services import health_service
 from app.routes import (
     vendor_routes,
@@ -60,9 +62,14 @@ openapi_tags = [
 ]
 
 def startup_event():
-    """Start APScheduler background scheduler on FastAPI startup if enabled."""
+    """Initialize logging, validate production settings, and start APScheduler on FastAPI startup."""
     import os
     import sys
+
+    setup_logging()
+    if is_production_environment():
+        get_settings(reload=True)
+        get_jwt_secret_key()
 
     if os.getenv("DISABLE_BACKGROUND_SCHEDULER", "false").lower() in ("1", "true", "yes"):
         return
@@ -97,6 +104,7 @@ app = FastAPI(
     openapi_tags=openapi_tags,
     lifespan=lifespan,
 )
+app.middleware("http")(http_request_logging_middleware)
 
 # ── Register routers ────────────────────────────────────────────────────────
 # Sales API & Executive Analytics routers

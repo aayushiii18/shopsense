@@ -27,9 +27,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.orm import Session
 
-# Logging setup
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-logger = logging.getLogger("stockpilot.scheduler")
+# Logger initialized cleanly via centralized app.core.logging_config at startup
+logger = logging.getLogger("shopsense.scheduler")
 
 # Singleton scheduler instance and locks
 _scheduler: Optional[BackgroundScheduler] = None

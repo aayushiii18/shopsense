@@ -13,3 +13,6 @@ data/benchmarks/*.parquet
 data/benchmarks/*.db
 data/benchmarks/*.json
 stockpilot_scheduler.lock
+logs/
+*.log
+*.log.*

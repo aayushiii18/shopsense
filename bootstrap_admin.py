@@ -12,13 +12,17 @@ Usage:
 
 import argparse
 import getpass
+import logging
 import os
 import sys
 from datetime import datetime
 
+from app.core.logging_config import setup_logging
 from app.database import SessionLocal
 from app.models.user import User, UserRole
 from app.core.security import hash_password
+
+logger = logging.getLogger("shopsense.bootstrap")
 
 
 def parse_args():
@@ -48,6 +52,7 @@ def bootstrap_admin_user(email: str, password: str, force: bool = False, db=None
                 existing.updated_at = datetime.utcnow()
                 db.commit()
                 db.refresh(existing)
+                logger.info("Administrator account updated: user_id=%s email=%s", existing.id, email)
                 print(f"Success: Administrator account '{email}' updated with new credentials.")
                 return existing
             else:
@@ -66,6 +71,7 @@ def bootstrap_admin_user(email: str, password: str, force: bool = False, db=None
         db.add(new_admin)
         db.commit()
         db.refresh(new_admin)
+        logger.info("Initial administrator account created: user_id=%s email=%s", new_admin.id, new_admin.email)
         print(f"Success: Initial administrator account created successfully (User ID: {new_admin.id}, Email: {new_admin.email}).")
         return new_admin
     except Exception as e:
@@ -77,6 +83,7 @@ def bootstrap_admin_user(email: str, password: str, force: bool = False, db=None
 
 
 def main():
+    setup_logging()
     args = parse_args()
 
     email = args.email or os.getenv("ADMIN_EMAIL")

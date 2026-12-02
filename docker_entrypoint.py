@@ -20,10 +20,8 @@ import time
 import logging
 from sqlalchemy import text
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [docker-entrypoint] %(message)s",
-)
+from app.core.logging_config import setup_logging
+
 logger = logging.getLogger("docker_entrypoint")
 
 
@@ -123,6 +121,7 @@ def initialize_database():
 
 
 def main():
+    setup_logging()
     wait_for_database()
     initialize_database()
 

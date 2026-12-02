@@ -9,6 +9,7 @@ GET /analytics/summary                Combined marketplace summary report
 GET /analytics/transactions           Paginated list of transactions
 """
 
+import logging
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -20,7 +21,7 @@ from app.models.transaction import Transaction
 from app.models.vendor import Vendor
 from app.models.product import Product
 from app.models.user import User, UserRole
-from app.core.dependencies import get_current_user, require_vendor_or_admin
+from app.core.dependencies import get_current_user, require_admin, require_vendor_or_admin
 from app.schemas.revenue_schema import (
     TotalRevenueSummaryResponse,
     VendorRevenueItem,
@@ -31,6 +32,7 @@ from app.schemas.revenue_schema import (
 )
 
 router = APIRouter(prefix="/analytics", tags=["Sales API", "Analytics"])
+logger = logging.getLogger("shopsense.analytics")
 
 
 def _load_transactions_df(db: Session) -> pd.DataFrame:
@@ -337,15 +339,23 @@ def list_transactions(
 
 
 @router.get("/pipeline/audit", summary="Get automated analytical pipeline audit records")
-def get_pipeline_audit_logs(limit: int = 10, db: Session = Depends(get_db)):
-    """Returns recent audit execution records for the background analytical pipeline."""
+def get_pipeline_audit_logs(
+    limit: int = Query(10, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Returns recent audit execution records for the background analytical pipeline. Requires ADMIN privileges."""
     from app.scheduler import get_workflow_audit_logs
     return get_workflow_audit_logs(db=db, limit=limit)
 
 
 @router.post("/pipeline/run", summary="Trigger manual run of the analytical pipeline")
-def trigger_pipeline_run(db: Session = Depends(get_db)):
-    """Manually triggers the full analytical pipeline and records execution in the audit log."""
+def trigger_pipeline_run(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Manually triggers the full analytical pipeline and records execution in the audit log. Requires ADMIN privileges."""
     from app.scheduler import run_analytical_pipeline
+    logger.info("Manual analytical pipeline trigger requested by admin user_id=%s", getattr(current_user, "id", None))
     report = run_analytical_pipeline(db=db)
     return report
