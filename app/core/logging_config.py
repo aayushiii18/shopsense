@@ -85,24 +85,56 @@ def redact_sensitive_text(text: str) -> str:
 _LOG_FACTORY_INSTALLED = False
 
 
+class _RedactingLogRecord(logging.LogRecord):
+    """LogRecord subclass that redacts rendered messages lazily without mutating msg or args."""
+
+    def getMessage(self) -> str:
+        return redact_sensitive_text(super().getMessage())
+
+
+def _wrap_record_get_message(record: logging.LogRecord) -> None:
+    """Ensure getMessage() redacts secrets lazily without consuming record.msg or record.args."""
+    if isinstance(record, _RedactingLogRecord) or getattr(
+        record, "_shopsense_get_message_wrapped", False
+    ):
+        return
+    if type(record) is logging.LogRecord:
+        record.__class__ = _RedactingLogRecord
+        return
+
+    orig_get_message = record.getMessage
+
+    def _redacted_get_message() -> str:
+        return redact_sensitive_text(orig_get_message())
+
+    record.getMessage = _redacted_get_message  # type: ignore[method-assign]
+    record._shopsense_get_message_wrapped = True  # type: ignore[attr-defined]
+
+
 def _install_redacting_record_factory() -> None:
-    """Wrap LogRecord creation once so all handlers (including pytest caplog) get correlation ID and scrubbing."""
+    """Wrap LogRecord creation once so all handlers receive request_id and safe lazy redaction."""
     global _LOG_FACTORY_INSTALLED
     if _LOG_FACTORY_INSTALLED:
         return
 
     prev_factory = logging.getLogRecordFactory()
 
-    def _shopsense_record_factory(*args, **kwargs) -> logging.LogRecord:
-        record = prev_factory(*args, **kwargs)
-        record.request_id = _request_id_ctx.get("-")
-        try:
-            rendered = record.getMessage()
-        except Exception:
-            rendered = str(record.msg)
-        record.msg = redact_sensitive_text(rendered)
-        record.args = ()
-        return record
+    if prev_factory is logging.LogRecord:
+
+        def _shopsense_record_factory(*args, **kwargs) -> logging.LogRecord:
+            record = _RedactingLogRecord(*args, **kwargs)
+            if not hasattr(record, "request_id"):
+                record.request_id = _request_id_ctx.get("-")
+            return record
+
+    else:
+
+        def _shopsense_record_factory(*args, **kwargs) -> logging.LogRecord:
+            record = prev_factory(*args, **kwargs)
+            if not hasattr(record, "request_id"):
+                record.request_id = _request_id_ctx.get("-")
+            _wrap_record_get_message(record)
+            return record
 
     logging.setLogRecordFactory(_shopsense_record_factory)
     _LOG_FACTORY_INSTALLED = True
@@ -118,15 +150,10 @@ class RequestContextFilter(logging.Filter):
 
 
 class SecretRedactionFilter(logging.Filter):
-    """Sanitize message text and args in-place before records reach handlers or caplog."""
+    """Ensure rendered messages and cached tracebacks are redacted without consuming record.args."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        try:
-            rendered = record.getMessage()
-        except Exception:
-            rendered = str(record.msg)
-        record.msg = redact_sensitive_text(rendered)
-        record.args = ()
+        _wrap_record_get_message(record)
         if isinstance(record.exc_text, str):
             record.exc_text = redact_sensitive_text(record.exc_text)
         return True
