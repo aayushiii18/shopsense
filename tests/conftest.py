@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import Base, get_db
 from app.main import app
+from app.services.recommendation_service import clear_recommendation_cache
 
 TEST_DATABASE_URL = "sqlite:///./test_shopsense.db"
 
@@ -28,6 +29,7 @@ def db_session():
     Create all tables before each test, yield a session, then drop everything.
     This ensures test isolation — no test pollutes another's data.
     """
+    clear_recommendation_cache()
     Base.metadata.drop_all(bind=test_engine)
     Base.metadata.create_all(bind=test_engine)
     session = TestingSessionLocal()
@@ -35,6 +37,7 @@ def db_session():
         yield session
     finally:
         session.close()
+        clear_recommendation_cache()
         Base.metadata.drop_all(bind=test_engine)
 
 

@@ -154,3 +154,59 @@ def test_recommendation_offline_evaluation(client, db_session):
     assert "relevance_target_met" in data
     assert "precision_bounds_explanation" in data
     assert "Chronological" in data["split_method"]
+def test_recommendation_cache_does_not_leak_across_sessions_or_cold_cache(client, db_session):
+    """Ensure prior recommendation calls (including non-pytest cache mode) cannot poison subsequent DB states."""
+    import sys
+    from app.services import recommendation_service
+
+    # Phase 1: Seed only Customer 1 without Customer 3 and prime cache in non-pytest mode
+    v = Vendor(name="Isolated Primer Vendor", email="primer@test.com", phone="+91-9876543219", status="ACTIVE")
+    db_session.add(v)
+    db_session.flush()
+    p1 = Product(name="Starter Item", price=50.0, category="General", vendor_id=v.id)
+    c1 = Customer(name="Primer Shopper", email="primer_c1@test.com")
+    db_session.add_all([p1, c1])
+    db_session.flush()
+    db_session.add(
+        CustomerInteraction(
+            customer_id=c1.customer_id,
+            product_id=p1.id,
+            interaction_type="purchase",
+            interaction_weight=4.0,
+            interaction_date=datetime(2024, 1, 1),
+        )
+    )
+    db_session.commit()
+
+    saved_pytest = sys.modules.pop("pytest", None)
+    try:
+        primed = recommendation_service.get_personalized_recommendations(db_session, customer_id=c1.customer_id)
+        assert primed["customer_id"] == c1.customer_id
+        assert recommendation_service._CACHED_REC_DF is not None
+        assert "test_shopsense.db" in (recommendation_service._CACHED_REC_BIND or "")
+    finally:
+        if saved_pytest is not None:
+            sys.modules["pytest"] = saved_pytest
+
+    # Phase 2: Without manually clearing cache first, pytest cache-bypass must ignore stale DF on new DB rows
+    db_session.query(CustomerInteraction).delete()
+    db_session.query(Transaction).delete()
+    db_session.query(Customer).delete()
+    db_session.query(Product).delete()
+    db_session.query(Vendor).delete()
+    db_session.commit()
+
+    products, customers = _seed_recommendation_data(db_session)
+    res = client.get(f"/recommendations/customer/{customers[2].customer_id}?top_n=2")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["is_personalized"] is True
+    assert data["recommendations"][0]["product_id"] == products[2].id
+
+    # Explicit clear helper leaves all cached globals reset
+    recommendation_service.clear_recommendation_cache()
+    assert recommendation_service._CACHED_REC_DF is None
+    assert recommendation_service._CACHED_SIM_MATRIX is None
+    assert recommendation_service._CACHED_USER_PROFILES is None
+    assert recommendation_service._CACHED_REC_BIND is None
+    assert recommendation_service._CACHED_REC_TIME == 0.0

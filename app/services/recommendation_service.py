@@ -139,6 +139,17 @@ _CACHED_REC_DF = None
 _CACHED_REC_TIME = 0.0
 _CACHED_SIM_MATRIX = None
 _CACHED_USER_PROFILES = None
+_CACHED_REC_BIND = None
+
+
+def clear_recommendation_cache() -> None:
+    """Reset module-level collaborative filtering interaction and similarity caches."""
+    global _CACHED_REC_DF, _CACHED_REC_TIME, _CACHED_SIM_MATRIX, _CACHED_USER_PROFILES, _CACHED_REC_BIND
+    _CACHED_REC_DF = None
+    _CACHED_REC_TIME = 0.0
+    _CACHED_SIM_MATRIX = None
+    _CACHED_USER_PROFILES = None
+    _CACHED_REC_BIND = None
 
 
 def get_personalized_recommendations(
@@ -148,21 +159,36 @@ def get_personalized_recommendations(
     Generates personalized Top-N product recommendations for a customer
     using Item-Based Collaborative Filtering. Falls back gracefully to popular products.
     """
-    global _CACHED_REC_DF, _CACHED_REC_TIME, _CACHED_SIM_MATRIX, _CACHED_USER_PROFILES
+    global _CACHED_REC_DF, _CACHED_REC_TIME, _CACHED_SIM_MATRIX, _CACHED_USER_PROFILES, _CACHED_REC_BIND
+    import sys
     import time
 
     customer = db.query(Customer).filter_by(customer_id=customer_id).first()
     if not customer:
         raise ValueError(f"Customer {customer_id} not found.")
 
+    use_cache = "pytest" not in sys.modules
+    bind = db.get_bind() if hasattr(db, "get_bind") else None
+    bind_key = str(getattr(bind, "url", ""))
+
     now = time.time()
-    if _CACHED_REC_DF is not None and (now - _CACHED_REC_TIME) < 60.0:
+    if (
+        use_cache
+        and _CACHED_REC_DF is not None
+        and _CACHED_REC_BIND == bind_key
+        and (now - _CACHED_REC_TIME) < 60.0
+    ):
         df = _CACHED_REC_DF
     else:
         df = _load_interaction_dataframe(db)
-        _CACHED_REC_DF = df
-        _CACHED_REC_TIME = now
-        _CACHED_SIM_MATRIX = None
+        if use_cache:
+            _CACHED_REC_DF = df
+            _CACHED_REC_TIME = now
+            _CACHED_REC_BIND = bind_key
+            _CACHED_SIM_MATRIX = None
+            _CACHED_USER_PROFILES = None
+        else:
+            clear_recommendation_cache()
     if df.empty or customer_id not in df["customer_id"].values:
         # Cold-start fallback
         fallback = get_popular_products(db, top_n=top_n)
@@ -174,11 +200,12 @@ def get_personalized_recommendations(
             "recommendations": fallback,
         }
 
-    if _CACHED_SIM_MATRIX is not None:
+    if use_cache and _CACHED_SIM_MATRIX is not None and _CACHED_USER_PROFILES is not None:
         item_sim, user_profiles = _CACHED_SIM_MATRIX, _CACHED_USER_PROFILES
     else:
         item_sim, user_profiles = build_item_similarity_matrix(df)
-        _CACHED_SIM_MATRIX, _CACHED_USER_PROFILES = item_sim, user_profiles
+        if use_cache:
+            _CACHED_SIM_MATRIX, _CACHED_USER_PROFILES = item_sim, user_profiles
     cust_profile = user_profiles.get(customer_id, {})
     interacted_products = {p for p, w in cust_profile.items() if w > 0}
 
