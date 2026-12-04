@@ -11,10 +11,13 @@ Verifies:
 """
 
 from datetime import date, datetime
+from pathlib import Path
 import types
 
 import pytest
 from streamlit.testing.v1 import AppTest
+
+DASHBOARD_PATH = Path(__file__).resolve().parent.parent / "dashboard" / "dashboard.py"
 
 from app.core.security import create_access_token, hash_password
 from app.models.customer import Customer
@@ -202,17 +205,17 @@ def test_01_admin_only_navigation_and_rbac(exec_ui_bridge):
     vend, vend_tok = _make_auth(db, "vend_bi1@shopsense.com", UserRole.VENDOR, vendor_id=v1.id)
     cust, cust_tok = _make_auth(db, "cust_bi1@shopsense.com", UserRole.CUSTOMER, customer_id=c1.customer_id)
 
-    at_adm = AppTest.from_file("dashboard/dashboard.py")
+    at_adm = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at_adm, adm, adm_tok)
     at_adm.run(timeout=60)
     assert "💎 Executive BI" in at_adm.radio[0].options
 
-    at_vend = AppTest.from_file("dashboard/dashboard.py")
+    at_vend = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at_vend, vend, vend_tok)
     at_vend.run(timeout=60)
     assert "💎 Executive BI" not in at_vend.radio[0].options
 
-    at_cust = AppTest.from_file("dashboard/dashboard.py")
+    at_cust = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at_cust, cust, cust_tok)
     at_cust.run(timeout=60)
     assert "💎 Executive BI" not in at_cust.radio[0].options
@@ -247,7 +250,7 @@ def test_02_executive_bi_api_integration_and_kpi_parity(exec_ui_bridge):
     assert api_resp.status_code == 200
     api_fin = api_resp.json()["financials"]
 
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at, adm, adm_tok)
     at.run(timeout=60)
     at.radio[0].set_value("💎 Executive BI").run(timeout=60)
@@ -273,14 +276,14 @@ def test_03_date_filtering_granularity_and_empty_states(exec_ui_bridge):
     _seed_sample(db, with_cost=True)
     adm, adm_tok = _make_auth(db, "adm_bi3@shopsense.com", UserRole.ADMIN)
 
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at, adm, adm_tok)
     at.run(timeout=60)
     at.radio[0].set_value("💎 Executive BI").run(timeout=60)
 
     # Enable custom date filter -> Feb 2024 (GMV = 460.00) + Daily granularity
     use_cb = next(cb for cb in at.checkbox if cb.key == "exec_bi_use_date_filter")
-    use_cb.set_value(True)
+    use_cb.set_value(True).run(timeout=60)
     next(d for d in at.date_input if d.key == "exec_bi_start_date").set_value(date(2024, 2, 1))
     next(d for d in at.date_input if d.key == "exec_bi_end_date").set_value(date(2024, 2, 29))
     next(s for s in at.selectbox if s.key == "exec_bi_granularity").select("Daily")
@@ -313,7 +316,7 @@ def test_04_zero_cost_guardrail_and_api_error_handling(exec_ui_bridge, monkeypat
     _seed_sample(db, with_cost=False)
     adm, adm_tok = _make_auth(db, "adm_bi4@shopsense.com", UserRole.ADMIN)
 
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at, adm, adm_tok)
     at.run(timeout=60)
     at.radio[0].set_value("💎 Executive BI").run(timeout=60)

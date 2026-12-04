@@ -24,9 +24,12 @@ Covers:
 """
 
 from datetime import datetime
+from pathlib import Path
 import types
 import pytest
 from streamlit.testing.v1 import AppTest
+
+DASHBOARD_PATH = Path(__file__).resolve().parent.parent / "dashboard" / "dashboard.py"
 
 from app.core.security import hash_password, create_access_token
 from app.models.user import User, UserRole
@@ -166,7 +169,7 @@ def _find_selectbox(at: AppTest, key: str):
 
 def test_01_vendor_registration_ui_success_and_validation(stage_b_bridge):
     db = stage_b_bridge["db"]
-    at = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     assert len(at.exception) == 0
 
     # Password mismatch should trigger backend Pydantic validation error without creating vendor
@@ -241,7 +244,7 @@ def test_02_admin_pending_applications_approve_and_reject_workflows(stage_b_brid
     assert r2.status_code == 201
     v_reject_id = r2.json()["vendor_id"]
 
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at, adm_user, adm_tok)
     at.run(timeout=60)
     at.radio[0].set_value("🏢 Vendor Management").run(timeout=60)
@@ -344,7 +347,7 @@ def test_03_vendor_status_visibility_isolation_and_restricted_controls(stage_b_b
     db.commit()
 
     # Check PENDING_APPROVAL Vendor UI across Dashboard, Vendor Management, Product Mgmt, Inventory Mgmt, Transactions
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at, u_pend, tok_pend)
     at.run(timeout=60)
     assert len(at.exception) == 0
@@ -403,7 +406,7 @@ def test_03_vendor_status_visibility_isolation_and_restricted_controls(stage_b_b
         json={"status": "REJECTED", "compliance_status": "FLAGGED", "verification_notes": "Invalid GST document uploaded"},
         headers={"Authorization": f"Bearer {adm_tok}", "X-Enforce-Auth": "true"},
     )
-    at_rej = AppTest.from_file("dashboard/dashboard.py")
+    at_rej = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at_rej, u_pend, tok_pend)
     at_rej.run(timeout=60)
     at_rej.radio[0].set_value("🏢 Vendor Management").run(timeout=60)
@@ -420,7 +423,7 @@ def test_03_vendor_status_visibility_isolation_and_restricted_controls(stage_b_b
         json={"status": "ACTIVE", "compliance_status": "VERIFIED", "verification_notes": "All checks passed"},
         headers={"Authorization": f"Bearer {adm_tok}", "X-Enforce-Auth": "true"},
     )
-    at_act = AppTest.from_file("dashboard/dashboard.py")
+    at_act = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at_act, u_pend, tok_pend)
     at_act.run(timeout=60)
     assert any("Approved Vendor Status (ACTIVE)" in s.value for s in at_act.success)
@@ -438,7 +441,7 @@ def test_03_vendor_status_visibility_isolation_and_restricted_controls(stage_b_b
         json={"status": "SUSPENDED", "verification_notes": "Temporary inventory audit"},
         headers={"Authorization": f"Bearer {adm_tok}", "X-Enforce-Auth": "true"},
     )
-    at_susp = AppTest.from_file("dashboard/dashboard.py")
+    at_susp = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at_susp, u_pend, tok_pend)
     at_susp.run(timeout=60)
     assert any("Account Suspended" in w.value and "Temporary inventory audit" in w.value for w in at_susp.warning)
@@ -451,7 +454,7 @@ def test_03_vendor_status_visibility_isolation_and_restricted_controls(stage_b_b
         json={"status": "TERMINATED", "verification_notes": "Account closed"},
         headers={"Authorization": f"Bearer {adm_tok}", "X-Enforce-Auth": "true"},
     )
-    at_term = AppTest.from_file("dashboard/dashboard.py")
+    at_term = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at_term, u_pend, tok_pend)
     at_term.run(timeout=60)
     at_term.radio[0].set_value("🏢 Vendor Management").run(timeout=60)
@@ -481,7 +484,7 @@ def test_04_unauthenticated_and_customer_views_hide_sensitive_and_unapproved_dat
     db.commit()
 
     # Unauthenticated visitor lands on Login Page First and cannot access dashboard modules or vendor data
-    at_unauth = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at_unauth = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     assert len(at_unauth.exception) == 0
     assert len(at_unauth.radio) == 0
     combined_unauth = "\n".join(m.value for m in at_unauth.markdown)
@@ -494,7 +497,7 @@ def test_04_unauthenticated_and_customer_views_hide_sensitive_and_unapproved_dat
     cust_user, cust_tok = _make_user_and_token(
         db, email="alice_ui@test.com", role=UserRole.CUSTOMER, customer_id=cust.customer_id
     )
-    at_cust = AppTest.from_file("dashboard/dashboard.py")
+    at_cust = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at_cust, cust_user, cust_tok)
     at_cust.run(timeout=60)
     assert len(at_cust.exception) == 0
@@ -542,7 +545,7 @@ def test_05_admin_dashboard_pages_render_without_exceptions(stage_b_bridge, page
     db.commit()
 
     adm_user, adm_tok = _make_user_and_token(db, email="adm_smoke@shopsense.com", role=UserRole.ADMIN)
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at, adm_user, adm_tok)
     at.run(timeout=60)
     at.radio[0].set_value(page_name).run(timeout=60)
@@ -565,7 +568,7 @@ def test_06_login_page_first_show_password_and_role_redirects(stage_b_bridge):
     _make_user_and_token(db, email="cust_redir@shopsense.com", role=UserRole.CUSTOMER, customer_id=c.customer_id)
 
     # 1. Login Page renders first with Show/Hide Password toggle
-    at = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     assert len(at.exception) == 0
     assert len(at.radio) == 0
     assert "Welcome to ShopSense" in "\n".join(m.value for m in at.markdown)
@@ -595,7 +598,7 @@ def test_06_login_page_first_show_password_and_role_redirects(stage_b_bridge):
     assert at.session_state["auth_user"]["role"] == "ADMIN"
 
     # Simulate the browser's post-rerun frame carrying the freshly issued session auth
-    at_admin = AppTest.from_file("dashboard/dashboard.py")
+    at_admin = AppTest.from_file(DASHBOARD_PATH)
     at_admin.session_state["auth_token"] = at.session_state["auth_token"]
     at_admin.session_state["auth_user"] = at.session_state["auth_user"]
     at_admin.run(timeout=60)
@@ -611,7 +614,7 @@ def test_06_login_page_first_show_password_and_role_redirects(stage_b_bridge):
     assert at_admin.session_state["auth_token"] is None
 
     # Unauthenticated reload renders Login Page First (no sidebar/radio)
-    at_after_logout = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at_after_logout = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     assert len(at_after_logout.radio) == 0
 
     # 4. Customer login via UI form redirects directly to Customer Catalog
@@ -623,7 +626,7 @@ def test_06_login_page_first_show_password_and_role_redirects(stage_b_bridge):
     assert at_after_logout.radio[0].options == ["🛍️ Customer Catalog", "🎯 Recommendations", "💳 Transactions"]
 
     # 5. Vendor login via UI form redirects to Vendor Dashboard
-    at_vendor_login = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at_vendor_login = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     _find_text_input(at_vendor_login, "login_email").set_value("vend_redir@shopsense.com")
     _find_text_input(at_vendor_login, "login_pass").set_value("StrongPass!123")
     _find_button(at_vendor_login, "Sign In to ShopSense").click().run(timeout=60)

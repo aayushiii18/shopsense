@@ -14,6 +14,7 @@ Covers:
 import hashlib
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 import joblib
@@ -28,6 +29,8 @@ from app.models.vendor import Vendor
 from app.models.workflow_audit import WorkflowAuditLog
 from app.scheduler import run_analytical_pipeline
 from app.services import health_service, inventory_service, model_monitoring_service
+
+DASHBOARD_PATH = Path(__file__).resolve().parent.parent / "dashboard" / "dashboard.py"
 from backend.config import Settings
 import track_inventory
 
@@ -395,7 +398,7 @@ def test_07_admin_integration_status_ui_renders_monitoring_metrics_and_alerts():
     }
 
     with patch("app.services.health_service.get_system_health", return_value=report_with_monitoring):
-        at = AppTest.from_file("dashboard/dashboard.py")
+        at = AppTest.from_file(DASHBOARD_PATH)
         at.session_state["auth_user"] = {"id": 1, "email": "admin@shopsense.com", "role": "ADMIN"}
         at.run(timeout=60)
         at.radio[0].set_value("🩺 Integration Status / System Health").run(timeout=60)

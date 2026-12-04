@@ -13,7 +13,9 @@ Covers:
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
 import joblib
 import pytest
 from sklearn.dummy import DummyRegressor
@@ -28,6 +30,8 @@ from app.models.customer_interaction import CustomerInteraction
 from app.models.user import User
 from app.models.workflow_audit import WorkflowAuditLog
 from app.services import health_service
+
+DASHBOARD_PATH = Path(__file__).resolve().parent.parent / "dashboard" / "dashboard.py"
 
 
 def _create_user_headers(db_session, email: str, role: str, vendor_id=None, customer_id=None) -> dict:
@@ -333,13 +337,13 @@ def test_09_streamlit_dashboard_integration_status_and_rbac():
     from streamlit.testing.v1 import AppTest
 
     # Unauthenticated landing must enforce Login Page First with zero dashboard module access
-    at_unauth = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at_unauth = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     assert len(at_unauth.exception) == 0
     assert len(at_unauth.radio) == 0
     assert "Welcome to ShopSense" in "\n".join(m.value for m in at_unauth.markdown)
 
     # Authenticate as ADMIN and switch to dedicated Integration Status page
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     at.session_state["auth_user"] = {"id": 1, "email": "admin@shopsense.com", "role": "ADMIN"}
     at.run(timeout=60)
     assert len(at.exception) == 0
@@ -363,7 +367,7 @@ def test_09_streamlit_dashboard_integration_status_and_rbac():
     }
 
     # Verify VENDOR role does NOT get Integration Status navigation item or panel
-    at_vendor = AppTest.from_file("dashboard/dashboard.py")
+    at_vendor = AppTest.from_file(DASHBOARD_PATH)
     at_vendor.session_state["auth_user"] = {"id": 2, "email": "vendor@test.com", "role": "VENDOR", "vendor_id": 1}
     at_vendor.run(timeout=60)
     assert len(at_vendor.exception) == 0
@@ -371,7 +375,7 @@ def test_09_streamlit_dashboard_integration_status_and_rbac():
     assert "🩺 Integration Status / System Health" not in vendor_nav_options
 
     # Verify CUSTOMER role does NOT get Integration Status navigation item or panel
-    at_cust = AppTest.from_file("dashboard/dashboard.py")
+    at_cust = AppTest.from_file(DASHBOARD_PATH)
     at_cust.session_state["auth_user"] = {"id": 3, "email": "cust@test.com", "role": "CUSTOMER", "customer_id": 1}
     at_cust.run(timeout=60)
     assert len(at_cust.exception) == 0
@@ -402,7 +406,7 @@ def test_10_streamlit_dashboard_all_component_states():
     }
 
     with patch("app.services.health_service.get_system_health", return_value=mixed_report):
-        at = AppTest.from_file("dashboard/dashboard.py")
+        at = AppTest.from_file(DASHBOARD_PATH)
         at.session_state["auth_user"] = {"id": 1, "email": "admin@shopsense.com", "role": "ADMIN"}
         at.run(timeout=60)
         at.radio[0].set_value("🩺 Integration Status / System Health").run(timeout=60)
@@ -429,7 +433,7 @@ def test_11_version_caption_consistency_and_no_v2_mismatch():
     from backend.config import get_settings
 
     expected_ver = get_settings().version
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     at.session_state["auth_user"] = {"id": 1, "email": "admin@shopsense.com", "role": "ADMIN"}
     at.run(timeout=60)
     assert len(at.exception) == 0
