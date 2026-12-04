@@ -371,6 +371,7 @@ def get_global_css(authenticated: bool = True) -> str:
         border-radius: var(--ss-radius-md);
         padding: 14px 14px;
         box-shadow: var(--ss-shadow-sm);
+        height: 100%;
     }}
     div[data-testid="stMetric"] label,
     div[data-testid="stMetric"] [data-testid="stMetricLabel"] p,
@@ -384,6 +385,8 @@ def get_global_css(authenticated: bool = True) -> str:
         white-space: normal !important;
         overflow: visible !important;
         text-overflow: clip !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
         line-height: 1.25 !important;
     }}
     div[data-testid="stMetric"] [data-testid="stMetricValue"],
@@ -399,6 +402,41 @@ def get_global_css(authenticated: bool = True) -> str:
         overflow-wrap: break-word !important;
         word-break: normal !important;
         line-height: 1.2 !important;
+    }}
+    div[data-testid="stMetric"] > div,
+    div[data-testid="stMetric"] div:has(> [data-testid="stMetricDelta"]) {{
+        max-width: 100% !important;
+        overflow: visible !important;
+        flex-wrap: wrap !important;
+    }}
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] {{
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        white-space: normal !important;
+        height: auto !important;
+        width: fit-content !important;
+        max-width: 100% !important;
+        border-radius: var(--ss-radius-sm) !important;
+        padding: 3px 8px !important;
+        font-size: clamp(0.72rem, 0.85vw, 0.82rem) !important;
+        line-height: 1.3 !important;
+        flex-shrink: 1 !important;
+        overflow: visible !important;
+    }}
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] svg {{
+        flex-shrink: 0 !important;
+    }}
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] > div,
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] :not(svg):not(path) {{
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
+        line-height: 1.3 !important;
+        min-width: 0 !important;
+        flex: 0 1 auto !important;
     }}
 
     /* Status & Header Pills (compact inline by default; full width only in header columns) */
@@ -582,6 +620,16 @@ def get_global_css(authenticated: bool = True) -> str:
     }}
 
     /* ── Responsive Viewport Refinements ──────────────────────────────────── */
+    @media (max-width: 820px) {{
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {{
+            flex-wrap: wrap !important;
+        }}
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {{
+            flex: 1 1 calc(50% - 0.75rem) !important;
+            min-width: calc(50% - 0.75rem) !important;
+            max-width: 100% !important;
+        }}
+    }}
     @media (max-width: 768px) {{
         .block-container,
         [data-testid="stMainBlockContainer"] {{
@@ -602,6 +650,12 @@ def get_global_css(authenticated: bool = True) -> str:
         .ss-user-chip {{
             padding: 4px 10px 4px 6px;
             gap: 8px;
+        }}
+    }}
+    @media (max-width: 520px) {{
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {{
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
         }}
     }}
     </style>
