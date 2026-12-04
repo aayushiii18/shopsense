@@ -1706,7 +1706,7 @@ def render_integration_status_section(
         else:
             st.info(f"ℹ️ Model Monitoring {mon_status}: {mon_summary}")
 
-        mc1, mc2, mc3, mc4 = st.columns(4)
+        mc1, mc2, mc3, mc4 = st.columns([0.85, 0.85, 1.35, 1.05])
         mae_v = mon_metrics.get("mae")
         wape_v = mon_metrics.get("wape")
         mc1.metric("📉 Latest Holdout MAE", f"{mae_v:.2f} units" if isinstance(mae_v, (int, float)) else "N/A")

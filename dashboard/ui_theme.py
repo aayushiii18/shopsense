@@ -373,22 +373,31 @@ def get_global_css(authenticated: bool = True) -> str:
         box-shadow: var(--ss-shadow-sm);
     }}
     div[data-testid="stMetric"] label,
-    div[data-testid="stMetric"] [data-testid="stMetricLabel"] p {{
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] p,
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] div,
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] * {{
         color: var(--ss-text-subtle) !important;
         font-weight: 700 !important;
         font-size: 0.74rem !important;
         text-transform: uppercase;
         letter-spacing: 0.04em;
         white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
         line-height: 1.25 !important;
     }}
     div[data-testid="stMetric"] [data-testid="stMetricValue"],
-    div[data-testid="stMetric"] [data-testid="stMetricValue"] > div {{
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] > div,
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] div,
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] * {{
         color: var(--ss-text-primary) !important;
         font-weight: 800 !important;
-        font-size: clamp(1.12rem, 1.45vw, 1.5rem) !important;
+        font-size: clamp(1.02rem, 1.3vw, 1.45rem) !important;
         white-space: normal !important;
-        overflow-wrap: anywhere;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
         line-height: 1.2 !important;
     }}
 
