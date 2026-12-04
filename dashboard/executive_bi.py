@@ -23,6 +23,8 @@ import streamlit as st
 from dashboard.ui_theme import (
     BRAND_CONTINUOUS_SCALE,
     BRAND_PALETTE,
+    CHART_HEIGHT_MD,
+    CHART_HEIGHT_SM,
     render_hero_banner_html,
     style_chart,
 )
@@ -329,13 +331,13 @@ def _render_trends_section(trends_payload: Dict[str, Any], granularity: str) -> 
             )
         )
         fig_rev.update_layout(
-            title=f"{granularity.title()} GMV vs Net Sales",
+            title=dict(text=f"{granularity.title()} GMV vs Net Sales", y=0.96, yanchor="top"),
             xaxis_title="Period",
             yaxis_title="Revenue (₹)",
             barmode="group",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
-        style_chart(fig_rev, height=340)
+        style_chart(fig_rev, height=CHART_HEIGHT_MD, margin=dict(l=24, r=28, t=78, b=36))
         st.plotly_chart(fig_rev, width="stretch")
 
     with col_r:
@@ -362,13 +364,13 @@ def _render_trends_section(trends_payload: Dict[str, Any], granularity: str) -> 
             )
         )
         fig_ord.update_layout(
-            title=f"{granularity.title()} Order Volume & AOV",
+            title=dict(text=f"{granularity.title()} Order Volume & AOV", y=0.96, yanchor="top"),
             xaxis_title="Period",
             yaxis=dict(title="Orders"),
             yaxis2=dict(title="AOV (₹)", overlaying="y", side="right", showgrid=False),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
-        style_chart(fig_ord, height=340)
+        style_chart(fig_ord, height=CHART_HEIGHT_MD, margin=dict(l=24, r=42, t=78, b=36))
         st.plotly_chart(fig_ord, width="stretch")
 
 
@@ -394,12 +396,15 @@ def _render_vendors_and_products_section(
                 text="market_share_pct",
                 color="gross_revenue",
                 color_continuous_scale=BRAND_CONTINUOUS_SCALE,
-                labels={"gross_revenue": "Gross Revenue (₹)", "vendor_name": "Vendor", "market_share_pct": "Share (%)"},
-                title="Vendor Revenue Contribution & Market Share",
+                labels={"gross_revenue": "Revenue (₹)", "vendor_name": "Vendor", "market_share_pct": "Share (%)"},
+                title="Vendor Market Share & Revenue",
                 hover_data={"order_count": True, "units_sold": True, "vendor_payout": ":,.2f"},
             )
-            fig_v.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
-            style_chart(fig_v, height=330, show_legend=False)
+            max_rev = float(df_v["gross_revenue"].max() or 0.0)
+            fig_v.update_traces(texttemplate="%{text:.1f}%", textposition="outside", cliponaxis=False)
+            style_chart(fig_v, height=CHART_HEIGHT_SM, show_legend=False, margin=dict(l=20, r=42, t=52, b=36))
+            if max_rev > 0:
+                fig_v.update_xaxes(range=[0, max_rev * 1.24])
             fig_v.update_layout(coloraxis_showscale=False)
             st.plotly_chart(fig_v, width="stretch")
         else:
@@ -434,11 +439,22 @@ def _render_vendors_and_products_section(
                     "order_count": "Orders",
                 }
             )
-            st.dataframe(disp_v, width="stretch", hide_index=True)
+            st.dataframe(
+                disp_v,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "GMV (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Net Sales (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Commission (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Payout (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Share %": st.column_config.NumberColumn(format="%.1f%%"),
+                },
+            )
         else:
             st.info("Vendor leaderboard is empty for the current filters.")
 
-    st.markdown("---")
+    st.divider()
     st.subheader("📦 Top Products Performance & Cost Coverage")
     p_col1, p_col2 = st.columns([1.1, 1.4])
     with p_col1:
@@ -450,11 +466,11 @@ def _render_vendors_and_products_section(
                 y="product_name",
                 orientation="h",
                 color_discrete_sequence=[BRAND_PALETTE[0]],
-                labels={"gross_revenue": "Gross Revenue (₹)", "product_name": "Product"},
-                title="Top Selling Products by Revenue",
+                labels={"gross_revenue": "Revenue (₹)", "product_name": "Product"},
+                title="Top Selling Products",
                 hover_data={"units_sold": True, "category": True, "stock_status": True},
             )
-            style_chart(fig_p, height=330, show_legend=False)
+            style_chart(fig_p, height=CHART_HEIGHT_SM, show_legend=False, margin=dict(l=20, r=28, t=52, b=36))
             st.plotly_chart(fig_p, width="stretch")
         else:
             st.info("No product transactions recorded in the selected scope.")
@@ -485,7 +501,15 @@ def _render_vendors_and_products_section(
                     "Stock": int(p["current_stock"]),
                     "Stock Status": p["stock_status"],
                 })
-            st.dataframe(pd.DataFrame(formatted_rows), width="stretch", hide_index=True)
+            st.dataframe(
+                pd.DataFrame(formatted_rows),
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "GMV (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                    "Net Sales (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                },
+            )
         else:
             st.info("No product performance rows available for display.")
 
@@ -517,7 +541,7 @@ def _render_inventory_health_section(inv: Dict[str, Any]) -> None:
                         "CRITICAL": "#EF4444",
                     },
                 )
-                style_chart(fig_inv, height=290)
+                style_chart(fig_inv, height=CHART_HEIGHT_SM)
                 st.plotly_chart(fig_inv, width="stretch")
             else:
                 st.info("No active inventory quantities recorded.")
@@ -672,9 +696,9 @@ def render_executive_bi_dashboard(
     )
 
     _render_kpi_cards(financials, comparison, customers, sales_growth, inventory_health)
-    st.markdown("---")
+    st.divider()
     _render_period_comparison_panel(comparison)
-    st.markdown("---")
+    st.divider()
 
     if int(financials.get("total_transactions", 0)) == 0:
         st.info(
@@ -683,8 +707,8 @@ def render_executive_bi_dashboard(
         )
     else:
         _render_trends_section(trends_payload, granularity_param)
-        st.markdown("---")
+        st.divider()
         _render_vendors_and_products_section(vendors_overview, products_overview, drilldown_payload)
-        st.markdown("---")
+        st.divider()
 
     _render_inventory_health_section(inventory_health)

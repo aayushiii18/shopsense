@@ -1,6 +1,6 @@
 """
-dashboard/dashboard.py — Streamlit Retail Management & Analytics Platform for StockPilot.
-Branding: StockPilot — "Smarter Stock. Better Decisions."
+dashboard/dashboard.py — Streamlit Retail Management & Analytics Platform for ShopSense.
+Branding: ShopSense — Enterprise Retail Intelligence & Analytics.
 
 Sections:
   1. 📊 Executive Dashboard (KPIs, revenue breakdown, top products, recent sales)
@@ -11,7 +11,7 @@ Sections:
   6. 👥 Customer Analytics (RFM behavioral metrics, K-Means clustering, silhouette validation, personas)
   7. 📈 Demand Forecasting (Time-series forecast, seasonality, 14-day projection, holdout MAE/RMSE/WAPE)
   8. 🎯 Product Recommendations (Collaborative filtering, similarity rationale, cold-start fallback, Precision@K)
-  9. 🛍️ Customer Catalog Showcase (Storefront shopper preview with category filters and product cards)
+  9. 🛍️ Customer Catalog Showcase (Verified marketplace storefront with category filters and product cards)
   10. ⚡ ETL & Data Warehouse Operations (Bulk ingestion, staging, quarantine resolution, marts)
   11. 🩺 Integration Status / System Health (Database, APIs, ML models, MLflow, Workflows diagnostics)
 """
@@ -20,7 +20,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import html
 import os
 import sys
-import math
 from datetime import datetime
 import pandas as pd
 import numpy as np
@@ -43,10 +42,11 @@ DATA_DIR = os.path.join(ROOT_DIR, "data")
 from dashboard.ui_theme import (
     BRAND_PALETTE,
     BRAND_CONTINUOUS_SCALE,
+    CHART_HEIGHT_MD,
+    CHART_HEIGHT_SM,
     style_chart,
     get_global_css,
     render_brand_logo_html,
-    render_login_showcase_html,
     render_hero_banner_html,
     render_quick_tile_html,
     render_product_card_html,
@@ -323,6 +323,88 @@ def _format_validation_error(exc: Exception) -> str:
         except Exception:
             pass
     return str(exc)
+
+
+def _format_date_series(series: pd.Series, *, include_time: bool) -> pd.Series:
+    """Format timestamps/ISO date strings consistently without failing on empty values."""
+    try:
+        parsed = pd.to_datetime(series, format="mixed", errors="coerce")
+    except TypeError:
+        parsed = pd.to_datetime(series, errors="coerce")
+    fmt = "%Y-%m-%d %H:%M" if include_time else "%Y-%m-%d"
+    formatted = parsed.dt.strftime(fmt)
+    raw = series.astype(str).str.strip()
+    is_missing = series.isna() | raw.isin(["", "None", "nan", "NaT", "—"])
+    return formatted.where(parsed.notna(), raw.where(~is_missing, "—"))
+
+
+def render_table(
+    df: pd.DataFrame,
+    *,
+    currency_cols: tuple[str, ...] = (),
+    pct_cols: tuple[str, ...] = (),
+    int_cols: tuple[str, ...] = (),
+    decimal_cols: tuple[str, ...] = (),
+    date_cols: tuple[str, ...] = (),
+    datetime_cols: tuple[str, ...] = (),
+) -> None:
+    """Render a consistent full-width, index-hidden Streamlit dataframe with formatted numeric and date columns."""
+    disp_df = df.copy() if (date_cols or datetime_cols) else df
+    for col in date_cols:
+        if col in disp_df.columns:
+            disp_df[col] = _format_date_series(disp_df[col], include_time=False)
+    for col in datetime_cols:
+        if col in disp_df.columns:
+            disp_df[col] = _format_date_series(disp_df[col], include_time=True)
+
+    col_cfg = {}
+    for col in currency_cols:
+        if col in disp_df.columns and pd.api.types.is_numeric_dtype(disp_df[col]):
+            col_cfg[col] = st.column_config.NumberColumn(format="₹%.2f")
+    for col in pct_cols:
+        if col in disp_df.columns and pd.api.types.is_numeric_dtype(disp_df[col]):
+            col_cfg[col] = st.column_config.NumberColumn(format="%.1f%%")
+    for col in int_cols:
+        if col in disp_df.columns and pd.api.types.is_numeric_dtype(disp_df[col]):
+            col_cfg[col] = st.column_config.NumberColumn(format="%d")
+    for col in decimal_cols:
+        if col in disp_df.columns and pd.api.types.is_numeric_dtype(disp_df[col]):
+            col_cfg[col] = st.column_config.NumberColumn(format="%.2f")
+    st.dataframe(
+        disp_df,
+        width="stretch",
+        hide_index=True,
+        column_config=col_cfg or None,
+    )
+
+
+def render_recommendation_grid(
+    recommendations: list[dict],
+    *,
+    default_category: str = "General",
+    default_rec_type: str = "HYBRID",
+    default_score: float = 0.0,
+    default_rationale: str = "Recommended matching your affinity.",
+    cols_per_row: int = 3,
+) -> None:
+    """Render recommendation cards in a responsive fixed-column grid (max 3 columns per row)."""
+    for row_start in range(0, len(recommendations), cols_per_row):
+        row_items = recommendations[row_start : row_start + cols_per_row]
+        rec_cols = st.columns(cols_per_row)
+        for idx, rec in enumerate(row_items):
+            with rec_cols[idx]:
+                st.markdown(
+                    render_recommendation_card_html(
+                        name=rec["product_name"],
+                        category=rec.get("category", default_category),
+                        price=rec["price"],
+                        vendor_name=rec["vendor_name"],
+                        rec_type=rec.get("recommendation_type", default_rec_type),
+                        score=rec.get("score", default_score),
+                        rationale=rec.get("rationale", default_rationale),
+                    ),
+                    unsafe_allow_html=True,
+                )
 
 
 def submit_vendor_registration(payload: dict) -> tuple[dict | None, str | None]:
@@ -614,12 +696,9 @@ def _register_customer_account(email: str, password: str) -> tuple[dict | None, 
 def render_login_page():
     """Render modern enterprise Login Page First gate blocking unauthenticated dashboard access."""
     api_live = bool(api_get("/"))
-    left_col, right_col = st.columns([1.1, 1.0], gap="large")
+    _, login_col, _ = st.columns([0.9, 1.4, 0.9])
 
-    with left_col:
-        st.markdown(render_login_showcase_html(), unsafe_allow_html=True)
-
-    with right_col:
+    with login_col:
         conn_pill = (
             '<span class="ss-pill ss-pill-online">🟢 Backend API Ready</span>'
             if api_live
@@ -663,6 +742,7 @@ def render_login_page():
                 )
                 login_submitted = st.button(
                     "Sign In to ShopSense",
+                    type="primary",
                     width="stretch",
                     key="btn_login_submit",
                 )
@@ -698,6 +778,7 @@ def render_login_page():
                 )
                 reg_submitted = st.button(
                     "Create Customer Account",
+                    type="primary",
                     width="stretch",
                     key="btn_reg_submit",
                 )
@@ -731,7 +812,7 @@ def render_login_page():
                 vreg_tax = st.text_input("Tax / GST ID (Optional)", placeholder="e.g. 27AAACM1234F1Z5", key="vreg_tax")
                 vreg_pw = st.text_input("Password*", type="password", key="vreg_pw")
                 vreg_pw2 = st.text_input("Confirm Password*", type="password", key="vreg_pw2")
-                vreg_submitted = st.form_submit_button("Submit Vendor Application", width="stretch")
+                vreg_submitted = st.form_submit_button("Submit Vendor Application", type="primary", width="stretch")
 
                 if vreg_submitted:
                     chosen_cat = (vreg_cat_other or "").strip() if vreg_cat == "Other" else vreg_cat
@@ -810,14 +891,14 @@ elif st.session_state.get("nav_radio") not in NAV_OPTIONS:
 
 with st.sidebar:
     st.markdown(render_brand_logo_html("MARKETPLACE ANALYTICS"), unsafe_allow_html=True)
-    st.markdown("---")
+    st.divider()
 
     role_badge_map = {"ADMIN": "ADMIN", "VENDOR": "VENDOR", "CUSTOMER": "CUSTOMER"}
     st.markdown(
         f"""
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; padding:0 4px;">
-            <span style="font-size:0.68rem; font-weight:700; letter-spacing:0.1em; color:#94A3B8;">OVERVIEW &amp; CONTROL</span>
-            <span style="background:rgba(139,92,246,0.20); color:#DDD6FE; border:1px solid rgba(167,139,250,0.40); border-radius:6px; padding:2px 7px; font-size:0.65rem; font-weight:800;">{role_badge_map.get(current_role, 'USER')}</span>
+            <span style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; color:#94A3B8;">OVERVIEW &amp; CONTROL</span>
+            <span style="background:rgba(139,92,246,0.20); color:#DDD6FE; border:1px solid rgba(167,139,250,0.40); border-radius:6px; padding:2px 8px; font-size:0.75rem; font-weight:800;">{role_badge_map.get(current_role, 'USER')}</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -830,9 +911,9 @@ with st.sidebar:
         label_visibility="collapsed",
     )
 
-    st.markdown("---")
+    st.divider()
     st.markdown(
-        '<div style="font-size:0.68rem; font-weight:700; letter-spacing:0.1em; color:#94A3B8; margin-bottom:6px;">SYSTEM &amp; DATA SOURCE</div>',
+        '<div style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; color:#94A3B8; margin-bottom:6px;">SYSTEM &amp; DATA SOURCE</div>',
         unsafe_allow_html=True,
     )
     data_source = st.radio(
@@ -870,7 +951,7 @@ with st.sidebar:
             unsafe_allow_html=True,
         )
 
-    st.markdown("---")
+    st.divider()
     role_emoji = {"ADMIN": "👑", "VENDOR": "🏢", "CUSTOMER": "👤"}.get(current_role, "👤")
     st.caption(f"{role_emoji} `{auth_user.get('email')}`")
     if current_role == "VENDOR" and auth_user.get("vendor_id"):
@@ -878,7 +959,7 @@ with st.sidebar:
     elif current_role == "CUSTOMER" and auth_user.get("customer_id"):
         st.caption(f"Customer ID: `{auth_user.get('customer_id')}`")
 
-    if st.button("🚪 Log Out", width="stretch", key="auth_logout_btn"):
+    if st.button("🚪 Log Out", type="secondary", width="stretch", key="auth_logout_btn"):
         logout_ok, _ = _perform_dashboard_logout()
         if logout_ok:
             st.rerun()
@@ -970,7 +1051,7 @@ def fetch_my_vendor_profile() -> dict | None:
 
 
 def render_vendor_status_banner(vendor_profile: dict | None):
-    """Display prominent vendor approval status, feedback notes, and operational restrictions."""
+    """Display consolidated vendor approval status header, operational notice, and feedback notes."""
     if not vendor_profile:
         st.warning("⚠️ Vendor profile could not be loaded. Please sign out and sign in again.")
         return
@@ -986,39 +1067,40 @@ def render_vendor_status_banner(vendor_profile: dict | None):
     safe_name = html.escape(str(vendor_profile.get("name", "Your Store")))
     safe_cat = html.escape(str(cat))
     safe_comp = html.escape(str(comp))
-    safe_notes = html.escape(str(notes)) if notes else None
 
     border_map = {
-        "PENDING_APPROVAL": "#f59e0b",
-        "ACTIVE": "#10b981",
-        "LEGACY_ACTIVE": "#10b981",
-        "REJECTED": "#ef4444",
-        "SUSPENDED": "#f59e0b",
-        "TERMINATED": "#ef4444",
+        "PENDING_APPROVAL": "#F59E0B",
+        "ACTIVE": "#10B981",
+        "LEGACY_ACTIVE": "#10B981",
+        "REJECTED": "#EF4444",
+        "SUSPENDED": "#F59E0B",
+        "TERMINATED": "#EF4444",
     }
-    border_hex = border_map.get(st_code, "#64748b")
+    border_hex = border_map.get(st_code, "#64748B")
 
     st.markdown(
         f"""
-        <div class="sp-card" style="border-left: 4px solid {border_hex};">
+        <div class="sp-card" style="border-left: 4px solid {border_hex}; padding: 14px 18px; margin-bottom: 10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <div>
                     <div class="sp-card-title" style="margin-bottom:2px;">Vendor Approval Status — {safe_name}</div>
-                    <div style="font-size:0.95rem; color:#1E293B;">Category: <strong>{safe_cat}</strong> &bull; Compliance: <code>{safe_comp}</code></div>
+                    <div style="font-size:0.9rem; color:#1E293B;">Category: <strong>{safe_cat}</strong> &bull; Compliance: <code>{safe_comp}</code></div>
                 </div>
-                <span class="sp-badge {badge_cls}" style="font-size:0.85rem;">{badge_lbl}</span>
+                <span class="sp-badge {badge_cls}" style="font-size:0.82rem;">{badge_lbl}</span>
             </div>
-            <div style="margin-top:10px; font-size:0.9rem; color:#475569;">{desc}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     if st_code == "PENDING_APPROVAL":
-        st.warning(f"⏳ **Approval Pending:** {desc}")
+        msg = f"⏳ **Approval Pending:** {desc}"
+        if notes:
+            msg += f"\n\n📝 **Verification Notes:** {notes}"
+        st.warning(msg)
     elif st_code == "REJECTED":
         msg = f"❌ **Application Rejected:** {desc}"
-        if safe_notes:
+        if notes:
             msg += f"\n\n**Rejection Feedback:** {notes}"
         st.error(msg)
     elif st_code == "SUSPENDED":
@@ -1026,12 +1108,10 @@ def render_vendor_status_banner(vendor_profile: dict | None):
     elif st_code == "TERMINATED":
         st.error(f"⛔ **Account Terminated:** {desc}" + (f" **Reason:** {notes}" if notes else ""))
     elif st_code in OPERATIONAL_VENDOR_STATUSES:
-        st.success(f"✅ **Approved Vendor Status ({st_code}):** Storefront and operations are active.")
+        msg = f"✅ **Approved Vendor Status ({st_code}):** Storefront and operations are active."
         if notes:
-            st.info(f"📝 **Administrator Verification Notes:** {notes}")
-
-    if notes and st_code == "PENDING_APPROVAL":
-        st.info(f"📝 **Verification Notes:** {notes}")
+            msg += f"\n\n📝 **Administrator Verification Notes:** {notes}"
+        st.success(msg)
 
 
 def transition_vendor_application_status(vendor_id: int, payload: dict) -> tuple[dict | None, str | None]:
@@ -1475,14 +1555,22 @@ def fetch_integration_health(live_api: bool, api_online: bool) -> dict:
         db.close()
 
 
-def render_integration_status_section(live_api: bool, api_online: bool, key_prefix: str = "health"):
+def render_integration_status_section(
+    live_api: bool,
+    api_online: bool,
+    key_prefix: str = "health",
+    show_header: bool = True,
+):
     """Render the Admin Integration Status & System Health component cards and diagnostics."""
     hdr_col1, hdr_col2 = st.columns([4, 1])
     with hdr_col1:
-        st.markdown("### 🩺 Integration Status / System Health")
-        st.caption("Real-time diagnostics across Database, APIs, ML Models, MLflow, and Automated Workflows")
+        if show_header:
+            st.markdown("### 🩺 Integration Status / System Health")
+            st.caption("Real-time diagnostics across Database, APIs, ML Models, MLflow, and Automated Workflows")
+        else:
+            st.caption("Live Component Status & Diagnostic Summary")
     with hdr_col2:
-        if st.button("🔄 Refresh Health", key=f"{key_prefix}_refresh_btn", width="stretch"):
+        if st.button("🔄 Refresh Health", key=f"{key_prefix}_refresh_btn", type="secondary", width="stretch"):
             _PREFETCHED_GET.pop("/admin/health", None)
 
     health_report = fetch_integration_health(live_api=live_api, api_online=api_online)
@@ -1495,11 +1583,11 @@ def render_integration_status_section(live_api: bool, api_online: bool, key_pref
     last_checked_ts = str(health_report.get("timestamp", "N/A"))[:19].replace("T", " ") + " UTC"
 
     status_meta = {
-        "HEALTHY": ("🟢 HEALTHY", "badge-healthy", "#10b981"),
-        "DEGRADED": ("🟡 DEGRADED", "badge-warning", "#f59e0b"),
-        "UNAVAILABLE": ("🔴 UNAVAILABLE", "badge-critical", "#ef4444"),
+        "HEALTHY": ("🟢 HEALTHY", "badge-healthy", "#10B981"),
+        "DEGRADED": ("🟡 DEGRADED", "badge-warning", "#F59E0B"),
+        "UNAVAILABLE": ("🔴 UNAVAILABLE", "badge-critical", "#EF4444"),
     }
-    ov_label, ov_badge_cls, _ = status_meta.get(overall, ("🔴 UNAVAILABLE", "badge-critical", "#ef4444"))
+    ov_label, ov_badge_cls, _ = status_meta.get(overall, ("🔴 UNAVAILABLE", "badge-critical", "#EF4444"))
 
     ov_c1, ov_c2, ov_c3, ov_c4 = st.columns(4)
     with ov_c1:
@@ -1542,7 +1630,7 @@ def render_integration_status_section(live_api: bool, api_online: bool, key_pref
         cols = st.columns(3)
         for j, comp in enumerate(ordered_components[i : i + 3]):
             c_status = str(comp.get("status", "UNAVAILABLE")).upper()
-            c_label, c_badge, border_hex = status_meta.get(c_status, ("🔴 UNAVAILABLE", "badge-critical", "#ef4444"))
+            c_label, c_badge, border_hex = status_meta.get(c_status, ("🔴 UNAVAILABLE", "badge-critical", "#EF4444"))
             c_name = html.escape(str(comp.get("name", "Component")))
             c_msg = html.escape(str(comp.get("message", "")))
             c_ts = html.escape(str(comp.get("last_checked", ""))[:19].replace("T", " "))
@@ -1565,18 +1653,17 @@ def render_integration_status_section(live_api: bool, api_online: bool, key_pref
                 extra_line = f"<div class='sp-card-sub'>Experiments: <strong>{exps}</strong> | Registry Models: <strong>{rms}</strong></div>"
 
             with cols[j]:
+                extra_html = f"\n{extra_line}" if extra_line else ""
                 st.markdown(
-                    f"""
-                    <div class="sp-card" style="border-left: 4px solid {border_hex};">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                            <span class="sp-card-title" style="margin-bottom:0;">{c_name}</span>
-                            <span class="sp-badge {c_badge}">{c_label}</span>
-                        </div>
-                        <div style="font-size:0.88rem; color:#334155; min-height:42px; margin-bottom:6px;">{c_msg}</div>
-                        {extra_line}
-                        <div class="sp-card-sub">Latency: <strong>{lat_txt}</strong> • Checked: {c_ts}</div>
-                    </div>
-                    """,
+                    f'<div class="sp-card" style="border-left: 4px solid {border_hex};">'
+                    f'<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">'
+                    f'<span class="sp-card-title" style="margin-bottom:0;">{c_name}</span>'
+                    f'<span class="sp-badge {c_badge}">{c_label}</span>'
+                    f'</div>'
+                    f'<div style="font-size:0.88rem; color:#334155; min-height:42px; margin-bottom:6px;">{c_msg}</div>'
+                    f'{extra_html}'
+                    f'<div class="sp-card-sub">Latency: <strong>{lat_txt}</strong> • Checked: {c_ts}</div>'
+                    f'</div>',
                     unsafe_allow_html=True,
                 )
 
@@ -1592,7 +1679,7 @@ def render_integration_status_section(live_api: bool, api_online: bool, key_pref
             }
             for c in ordered_components
         ])
-        st.dataframe(df_health, width="stretch", hide_index=True)
+        render_table(df_health, decimal_cols=("Latency (ms)",))
 
     # Model Quality & Drift Monitoring Panel (Step 14)
     mon = health_report.get("model_monitoring") or (
@@ -1674,24 +1761,29 @@ def render_top_header_bar():
     except Exception:
         pass
 
+    search_ph = (
+        "🔍 Search products and vendors..."
+        if current_role == "ADMIN"
+        else "🔍 Search catalog products..."
+    )
     c_search, c_date, c_env, c_bell, c_prof = st.columns([2.15, 1.4, 0.95, 0.8, 1.45])
     with c_search:
         global_query = st.text_input(
             "Search",
-            placeholder="🔍 Search products, vendors, orders...",
+            placeholder=search_ph,
             label_visibility="collapsed",
             key="top_global_search",
         )
     with c_date:
         today_str = datetime.now().strftime("%a, %d %b %Y")
-        st.markdown(f'<div class="ss-pill">📅 {html.escape(today_str)}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="ss-pill ss-header-pill">📅 {html.escape(today_str)}</div>', unsafe_allow_html=True)
     with c_env:
         if is_live_api and api_is_online:
-            st.markdown('<div class="ss-pill ss-pill-online">🟢 Live API</div>', unsafe_allow_html=True)
+            st.markdown('<div class="ss-pill ss-header-pill ss-pill-online">🟢 Live API</div>', unsafe_allow_html=True)
         elif is_live_api:
-            st.markdown('<div class="ss-pill ss-pill-offline">🟡 Local DB</div>', unsafe_allow_html=True)
+            st.markdown('<div class="ss-pill ss-header-pill ss-pill-offline">🟡 Local DB</div>', unsafe_allow_html=True)
         else:
-            st.markdown('<div class="ss-pill">📁 Demo CSV</div>', unsafe_allow_html=True)
+            st.markdown('<div class="ss-pill ss-header-pill">📁 Demo CSV</div>', unsafe_allow_html=True)
     with c_bell:
         bell_lbl = f"🔔 {len(alerts)}" if alerts else "🔔 0"
         with st.popover(bell_lbl, width="stretch"):
@@ -1712,8 +1804,8 @@ def render_top_header_bar():
             <div class="ss-user-chip">
                 <div class="ss-avatar">{html.escape(initials)}</div>
                 <div style="overflow:hidden;">
-                    <div style="font-size:0.8rem; font-weight:700; color:#0F172A; line-height:1.15; white-space:nowrap;">{html.escape(short_name)}</div>
-                    <div style="font-size:0.68rem; color:#64748B; line-height:1.1;">{html.escape(role_sub)}</div>
+                    <div style="font-size:0.82rem; font-weight:700; color:#0F172A; line-height:1.15; white-space:nowrap;">{html.escape(short_name)}</div>
+                    <div style="font-size:0.75rem; color:#64748B; line-height:1.15;">{html.escape(role_sub)}</div>
                 </div>
             </div>
             """,
@@ -1732,7 +1824,11 @@ def render_top_header_bar():
                 if not p_hits.empty:
                     matches_shown = True
                     st.caption("Products")
-                    st.dataframe(p_hits[[c for c in ["id", "name", "category", "price", "vendor_id"] if c in p_hits.columns]], width="stretch", hide_index=True)
+                    p_srch_cols = ["id", "name", "category", "price"] if current_role == "CUSTOMER" else ["id", "name", "category", "price", "vendor_id"]
+                    render_table(
+                        p_hits[[c for c in p_srch_cols if c in p_hits.columns]],
+                        currency_cols=("price",),
+                    )
             if current_role == "ADMIN":
                 df_v_srch = get_vendors_list()
                 if not df_v_srch.empty:
@@ -1741,7 +1837,7 @@ def render_top_header_bar():
                     if not v_hits.empty:
                         matches_shown = True
                         st.caption("Vendors")
-                        st.dataframe(v_hits[[c for c in ["id", "name", "owner_name", "email", "status"] if c in v_hits.columns]], width="stretch", hide_index=True)
+                        render_table(v_hits[[c for c in ["id", "name", "owner_name", "email", "status"] if c in v_hits.columns]])
             if not matches_shown:
                 st.info("No matching products or records found for your current role scope.")
 
@@ -1786,7 +1882,7 @@ if selected_page == "📊 Dashboard":
         )
 
         render_vendor_status_banner(my_vendor_dash)
-        st.markdown("---")
+        st.divider()
 
         vk1, vk2, vk3, vk4 = st.columns(4)
         vk1.metric("💰 My Store Revenue", f"₹{tot_v_rev:,.2f}")
@@ -1794,31 +1890,31 @@ if selected_page == "📊 Dashboard":
         vk3.metric("📦 My Listed Products", len(my_prods))
         vk4.metric("🚨 My Low / Out of Stock", low_v_cnt)
 
-        st.markdown("---")
+        st.divider()
         vq1, vq2, vq3 = st.columns(3)
         with vq1:
             st.markdown(render_quick_tile_html("👤", "Store Profile & Status", f"Status: {v_status}"), unsafe_allow_html=True)
-            if st.button("Open Vendor Profile →", key="vq_btn_vend", width="stretch"):
+            if st.button("Open Vendor Profile →", key="vq_btn_vend", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "🏢 Vendor Management"
                 st.rerun()
         with vq2:
             st.markdown(render_quick_tile_html("📦", "My Product Catalog", f"{len(my_prods)} listed item(s)"), unsafe_allow_html=True)
-            if st.button("Manage Products →", key="vq_btn_prod", width="stretch"):
+            if st.button("Manage Products →", key="vq_btn_prod", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "📦 Product Management"
                 st.rerun()
         with vq3:
             st.markdown(render_quick_tile_html("📋", "Warehouse Inventory", f"{low_v_cnt} alert(s) active"), unsafe_allow_html=True)
-            if st.button("Manage Inventory →", key="vq_btn_inv", width="stretch"):
+            if st.button("Manage Inventory →", key="vq_btn_inv", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "📋 Inventory Management"
                 st.rerun()
 
-        st.markdown("---")
+        st.divider()
         vc1, vc2 = st.columns(2)
         with vc1:
             st.subheader("📋 My Inventory Snapshot")
             if my_inv:
                 df_my_inv = pd.DataFrame(my_inv)[["product_name", "current_stock", "reorder_level", "status"]]
-                st.dataframe(df_my_inv, width="stretch", hide_index=True)
+                render_table(df_my_inv, int_cols=("current_stock", "reorder_level"))
                 status_cnt_v = df_my_inv["status"].value_counts().reset_index()
                 status_cnt_v.columns = ["Status", "Count"]
                 fig_vinv = px.pie(
@@ -1830,7 +1926,7 @@ if selected_page == "📊 Dashboard":
                     title="Store Stock Health Breakdown",
                     color_discrete_map={"HEALTHY": "#10B981", "LOW_STOCK": "#F59E0B", "OUT_OF_STOCK": "#EF4444", "CRITICAL": "#EF4444"},
                 )
-                style_chart(fig_vinv, height=300)
+                style_chart(fig_vinv, height=CHART_HEIGHT_SM)
                 st.plotly_chart(fig_vinv, width="stretch")
             else:
                 st.info("No products or inventory records listed under your store yet.")
@@ -1839,7 +1935,7 @@ if selected_page == "📊 Dashboard":
             st.subheader("⏱️ My Recent Transactions")
             if my_txs:
                 df_my_tx = pd.DataFrame(my_txs)[["transaction_id", "transaction_date", "product_name", "quantity", "amount"]].head(10)
-                st.dataframe(df_my_tx, width="stretch", hide_index=True)
+                render_table(df_my_tx, currency_cols=("amount",), int_cols=("quantity",), datetime_cols=("transaction_date",))
                 by_p_v = pd.DataFrame(my_txs).groupby("product_name")["amount"].sum().reset_index().sort_values("amount", ascending=True)
                 fig_vtx = px.bar(
                     by_p_v,
@@ -1850,7 +1946,7 @@ if selected_page == "📊 Dashboard":
                     color_discrete_sequence=["#8B5CF6"],
                     title="My Store Revenue by Product",
                 )
-                style_chart(fig_vtx, height=300, show_legend=False)
+                style_chart(fig_vtx, height=CHART_HEIGHT_SM, show_legend=False)
                 st.plotly_chart(fig_vtx, width="stretch")
             else:
                 st.info("No store transactions recorded yet.")
@@ -1931,58 +2027,57 @@ if selected_page == "📊 Dashboard":
                 unsafe_allow_html=True,
             )
         with hero_c2:
-            st.markdown('<div class="sp-card" style="padding:16px;">', unsafe_allow_html=True)
-            st.markdown('<div class="sp-card-title">Quick Governance &amp; Export</div>', unsafe_allow_html=True)
-            if st.button(f"⏳ Review Pending ({pending_v_cnt})", key="hero_btn_pending", width="stretch"):
-                st.session_state["pending_nav_redirect"] = "🏢 Vendor Management"
-                st.rerun()
-            if st.button("🩺 System Health", key="hero_btn_health", width="stretch"):
-                st.session_state["pending_nav_redirect"] = "🩺 Integration Status / System Health"
-                st.rerun()
-            pdf_bytes = fetch_report_bytes("pdf")
-            if pdf_bytes:
-                st.download_button(
-                    label="📄 Export PDF Report",
-                    data=pdf_bytes,
-                    file_name="shopsense_executive_report.pdf",
-                    mime="application/pdf",
-                    width="stretch",
-                )
-            else:
-                st.button("📄 Export PDF Report", disabled=True, width="stretch")
-            excel_bytes = fetch_report_bytes("excel")
-            if excel_bytes:
-                st.download_button(
-                    label="📊 Export Excel Report",
-                    data=excel_bytes,
-                    file_name="shopsense_executive_report.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    width="stretch",
-                )
-            else:
-                st.button("📊 Export Excel Report", disabled=True, width="stretch")
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown('<div class="sp-card-title">Quick Governance &amp; Export</div>', unsafe_allow_html=True)
+                if st.button(f"⏳ Review Pending ({pending_v_cnt})", key="hero_btn_pending", type="secondary", width="stretch"):
+                    st.session_state["pending_nav_redirect"] = "🏢 Vendor Management"
+                    st.rerun()
+                if st.button("🩺 System Health", key="hero_btn_health", type="secondary", width="stretch"):
+                    st.session_state["pending_nav_redirect"] = "🩺 Integration Status / System Health"
+                    st.rerun()
+                pdf_bytes = fetch_report_bytes("pdf")
+                if pdf_bytes:
+                    st.download_button(
+                        label="📄 Export PDF Report",
+                        data=pdf_bytes,
+                        file_name="shopsense_executive_report.pdf",
+                        mime="application/pdf",
+                        width="stretch",
+                    )
+                else:
+                    st.button("📄 Export PDF Report", disabled=True, type="secondary", width="stretch")
+                excel_bytes = fetch_report_bytes("excel")
+                if excel_bytes:
+                    st.download_button(
+                        label="📊 Export Excel Report",
+                        data=excel_bytes,
+                        file_name="shopsense_executive_report.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        width="stretch",
+                    )
+                else:
+                    st.button("📊 Export Excel Report", disabled=True, type="secondary", width="stretch")
 
         # Quick Module Strip (4 rounded white highlight cards)
         qm1, qm2, qm3, qm4 = st.columns(4)
         with qm1:
             st.markdown(render_quick_tile_html("📋", "Inventory Intelligence", f"{inv_units_dash:,} units • {inv_low_dash} alert(s)"), unsafe_allow_html=True)
-            if st.button("Open Inventory →", key="qm_btn_inv", width="stretch"):
+            if st.button("Open Inventory →", key="qm_btn_inv", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "📋 Inventory Management"
                 st.rerun()
         with qm2:
             st.markdown(render_quick_tile_html("📈", "Demand Forecasting", "Seasonal Holdout + RF Projections"), unsafe_allow_html=True)
-            if st.button("Open Forecasting →", key="qm_btn_fc", width="stretch"):
+            if st.button("Open Forecasting →", key="qm_btn_fc", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "📈 Demand Forecasting"
                 st.rerun()
         with qm3:
             st.markdown(render_quick_tile_html("👥", "Customer Analytics", "RFM Personas, Churn & CLV"), unsafe_allow_html=True)
-            if st.button("Open Customers →", key="qm_btn_cust", width="stretch"):
+            if st.button("Open Customers →", key="qm_btn_cust", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "👥 Customer Analytics"
                 st.rerun()
         with qm4:
             st.markdown(render_quick_tile_html("🎯", "Recommendation Engine", "Hybrid CF + TF-IDF Content"), unsafe_allow_html=True)
-            if st.button("Open Recommendations →", key="qm_btn_rec", width="stretch"):
+            if st.button("Recommendations →", key="qm_btn_rec", type="secondary", width="stretch"):
                 st.session_state["pending_nav_redirect"] = "🎯 Recommendations"
                 st.rerun()
 
@@ -1995,10 +2090,10 @@ if selected_page == "📊 Dashboard":
         kpi3.metric("🏪 Active Vendors", operational_v_cnt, delta=f"{pending_v_cnt} pending review" if pending_v_cnt else "All reviewed", delta_color="off")
         kpi4.metric("📦 Catalog Items", summary.get("product_count", 0) if summary else 0)
 
-        st.markdown("---")
+        st.divider()
 
-        # ── Stage 4 Audited Financial Performance & Margin Accounting ─────────────
-        st.subheader("💼 Financial Accounting & Margin Analysis (Stage 4)")
+        # ── Audited Financial Performance & Margin Accounting ─────────────────────
+        st.subheader("💼 Financial Accounting & Margin Analysis")
         st.caption("Item-level audited gross profit, discount & refund deductions, and verified COGS data coverage.")
 
         f1, f2, f3, f4 = st.columns(4)
@@ -2010,7 +2105,7 @@ if selected_page == "📊 Dashboard":
         st.info(f"ℹ️ **COGS Audit Status:** {profit_data.get('coverage_status', '')}")
 
         # ── Inventory Overview & Active Alerts Summary ────────────────────────────
-        st.markdown("---")
+        st.divider()
         st.subheader("📋 Marketplace Inventory Overview & Alerts")
         if inv_dash_list:
             df_inv_ov = pd.DataFrame(inv_dash_list)
@@ -2034,20 +2129,20 @@ if selected_page == "📊 Dashboard":
                     title="Catalog Stock Health Distribution",
                     color_discrete_map={"HEALTHY": "#10B981", "LOW_STOCK": "#F59E0B", "OUT_OF_STOCK": "#EF4444", "CRITICAL": "#EF4444"},
                 )
-                style_chart(fig_ov_inv, height=290)
+                style_chart(fig_ov_inv, height=CHART_HEIGHT_SM)
                 st.plotly_chart(fig_ov_inv, width="stretch")
             with ov_c_right:
                 low_items_df = df_inv_ov[df_inv_ov["status"] != "HEALTHY"]
                 if not low_items_df.empty:
                     st.markdown("##### 🚨 Active Reorder Threshold Alerts")
                     cols_al = [c for c in ["product_name", "vendor_name", "current_stock", "reorder_level", "status"] if c in low_items_df.columns]
-                    st.dataframe(low_items_df[cols_al], width="stretch", hide_index=True)
+                    render_table(low_items_df[cols_al], int_cols=("current_stock", "reorder_level"))
                 else:
                     st.success("All catalog SKUs are above reorder thresholds.")
         else:
             st.info("No inventory snapshot records available.")
 
-        st.markdown("---")
+        st.divider()
 
         # ── Executive Intelligence Highlights ─────────────────────────────────────
         st.subheader("🧠 Executive Intelligence Highlights")
@@ -2082,7 +2177,7 @@ if selected_page == "📊 Dashboard":
             st.markdown("**Forecasting Model:** RandomForest + Seasonality")
             st.caption("👉 Explore: Sidebar > Demand Forecasting")
 
-        st.markdown("---")
+        st.divider()
 
         # Revenue Charts Row
         c_left, c_right = st.columns(2)
@@ -2104,7 +2199,7 @@ if selected_page == "📊 Dashboard":
                     color="total_revenue",
                     color_continuous_scale=BRAND_CONTINUOUS_SCALE,
                 )
-                style_chart(fig_v, show_legend=False)
+                style_chart(fig_v, height=CHART_HEIGHT_MD, show_legend=False)
                 fig_v.update_layout(xaxis_tickangle=-22, coloraxis_showscale=False)
                 st.plotly_chart(fig_v, width="stretch")
             else:
@@ -2126,14 +2221,14 @@ if selected_page == "📊 Dashboard":
                     hole=0.48,
                     color_discrete_sequence=BRAND_PALETTE,
                 )
-                style_chart(fig_p)
+                style_chart(fig_p, height=CHART_HEIGHT_MD)
                 st.plotly_chart(fig_p, width="stretch")
             else:
                 st.info("No product revenue records available.")
 
-        st.markdown("---")
+        st.divider()
 
-        # Advanced Revenue Intelligence Row (Milestone 3 Module 5)
+        # Advanced Revenue Intelligence Row
         st.subheader("📈 Advanced Revenue Intelligence & Market Share")
         g_left, g_right = st.columns(2)
 
@@ -2177,7 +2272,7 @@ if selected_page == "📊 Dashboard":
                     ),
                     secondary_y=True,
                 )
-                style_chart(fig_g)
+                style_chart(fig_g, height=CHART_HEIGHT_MD)
                 fig_g.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
                 fig_g.update_yaxes(title_text="Revenue (₹)", secondary_y=False)
                 fig_g.update_yaxes(title_text="MoM Growth (%)", secondary_y=True)
@@ -2215,15 +2310,15 @@ if selected_page == "📊 Dashboard":
                     color_continuous_scale=BRAND_CONTINUOUS_SCALE,
                 )
                 fig_bench.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
-                style_chart(fig_bench, show_legend=False)
+                style_chart(fig_bench, height=CHART_HEIGHT_MD, show_legend=False)
                 fig_bench.update_layout(coloraxis_showscale=False)
                 st.plotly_chart(fig_bench, width="stretch")
             else:
                 st.info("No vendor benchmarking records available.")
 
-        st.markdown("---")
+        st.divider()
 
-        # Category & Regional Sales Distribution (Stage 4)
+        # Category & Regional Sales Distribution
         c_cat, c_reg = st.columns(2)
         with c_cat:
             st.subheader("🏷️ Revenue by Category")
@@ -2231,7 +2326,7 @@ if selected_page == "📊 Dashboard":
             if cat_data and cat_data.get("categories"):
                 df_cat = pd.DataFrame(cat_data["categories"])
                 fig_cat = px.bar(df_cat, x="category", y="revenue", color="revenue", color_continuous_scale=BRAND_CONTINUOUS_SCALE, labels={"revenue": "Revenue (₹)", "category": "Category"})
-                style_chart(fig_cat, show_legend=False)
+                style_chart(fig_cat, height=CHART_HEIGHT_MD, show_legend=False)
                 fig_cat.update_layout(xaxis_tickangle=-20, coloraxis_showscale=False)
                 st.plotly_chart(fig_cat, width="stretch")
             else:
@@ -2243,15 +2338,15 @@ if selected_page == "📊 Dashboard":
             if reg_data and reg_data.get("regions"):
                 df_reg = pd.DataFrame(reg_data["regions"])
                 fig_reg = px.pie(df_reg, names="region", values="revenue", hole=0.45, color_discrete_sequence=BRAND_PALETTE)
-                style_chart(fig_reg)
+                style_chart(fig_reg, height=CHART_HEIGHT_MD)
                 st.plotly_chart(fig_reg, width="stretch")
             else:
                 st.info("No regional customer revenue records available.")
 
-        st.markdown("---")
+        st.divider()
 
-        # ── Stage 5 Personalized Offer Strategy & Stock Impact Safety Guard ─────────
-        st.subheader("🛡️ AI Personalized Offer Strategy & Stock Impact Safety Guard (Stage 5)")
+        # ── Personalized Offer Strategy & Stock Impact Safety Guard ───────────────
+        st.subheader("🛡️ AI Personalized Offer Strategy & Stock Impact Safety Guard")
         st.caption("Validates personalized cross-sell pathways and simulates promotional lift vs safety-stock boundaries before campaign approval.")
 
         offer_tab_sim, offer_tab_strat = st.tabs(["⚡ Promotional Stock Impact Simulator", "🎯 Active Personalized Offer Proposals"])
@@ -2269,7 +2364,7 @@ if selected_page == "📊 Dashboard":
                 sim_disc = st.slider("Proposed Discount %", min_value=1.0, max_value=40.0, value=15.0, step=1.0, key="sim_offer_disc")
                 sim_days = st.selectbox("Campaign Duration (Days)", options=[7, 14, 30, 60], index=1, key="sim_offer_days")
                 sim_po = st.number_input("Confirmed Incoming Replenishment (Units)", min_value=0, value=0, step=10, key="sim_offer_po")
-                st.button("Evaluate Stock Safety", key="btn_run_sim")
+                st.button("Evaluate Stock Safety", type="primary", width="stretch", key="btn_run_sim")
 
             with sim_col2:
                 sim_result = api_get(f"/offers/stock-impact/{sim_pid}?discount_pct={sim_disc}&horizon_days={sim_days}&confirmed_replenishment={sim_po}", timeout=4.0) if is_live_api else None
@@ -2321,11 +2416,15 @@ if selected_page == "📊 Dashboard":
                 cols_show = ["offer_id", "customer_name", "target_segment", "product_name", "original_price", "discount_pct", "discounted_price", "strategic_objective", "recommendation_pathway"]
                 df_strat_show = pd.DataFrame(strat_data["offers"])
                 valid_cols = [c for c in cols_show if c in df_strat_show.columns]
-                st.dataframe(df_strat_show[valid_cols], width="stretch")
+                render_table(
+                    df_strat_show[valid_cols],
+                    currency_cols=("original_price", "discounted_price"),
+                    pct_cols=("discount_pct",),
+                )
             else:
                 st.info("No active personalized offer proposals.")
 
-        st.markdown("---")
+        st.divider()
 
         # Recent Transactions Feed
         st.subheader("⏱️ Recent Marketplace Activity")
@@ -2346,14 +2445,13 @@ if selected_page == "📊 Dashboard":
             ]
 
         if tx_recent:
-            st.dataframe(pd.DataFrame(tx_recent), width="stretch")
+            render_table(
+                pd.DataFrame(tx_recent),
+                currency_cols=("unit_price", "amount"),
+                int_cols=("quantity",),
+            )
         else:
             st.info("No recent transaction activity recorded.")
-
-        if current_role not in ("VENDOR", "CUSTOMER"):
-            st.markdown("---")
-            with st.expander("🩺 Admin Integration Status / System Health", expanded=True):
-                render_integration_status_section(live_api=is_live_api, api_online=api_is_online, key_prefix="exec_health")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -2364,14 +2462,6 @@ elif selected_page == "🏢 Vendor Management":
         st.title("🏢 Vendor Management")
         st.error("🔒 Access Denied: Customer accounts cannot access Vendor Management.")
 
-    elif current_role is None:
-        st.title("🏢 Vendor Management")
-        st.warning(
-            "🔐 Administrator or Vendor sign-in required. Use **Sign In / Register** in the sidebar "
-            "to manage marketplace vendors or check your vendor application status."
-        )
-        st.info("New partners can apply via the **Register as Vendor** tab in the sidebar.")
-
     elif current_role == "VENDOR":
         st.title("🏢 My Vendor Profile & Onboarding Status")
         st.caption("View your application approval status, verification feedback, and manage your store contact profile.")
@@ -2380,7 +2470,7 @@ elif selected_page == "🏢 Vendor Management":
         render_vendor_status_banner(my_v_prof)
 
         if my_v_prof:
-            st.markdown("---")
+            st.divider()
             mv1, mv2, mv3, mv4 = st.columns(4)
             mv1.metric("📌 Application Status", format_vendor_status_label(my_v_prof.get("status")))
             mv2.metric("💼 Commission Tier", str(my_v_prof.get("commission_tier", "TIER_STANDARD")))
@@ -2403,7 +2493,12 @@ elif selected_page == "🏢 Vendor Management":
                     se_cat = st.text_input("Vendor Category", value=curr_cat, disabled=is_terminated)
                     se_tax = st.text_input("Tax / GST ID", value=my_v_prof.get("tax_id") or "", disabled=is_terminated)
                     se_addr = st.text_area("Address", value=my_v_prof.get("address") or "", disabled=is_terminated)
-                    se_btn = st.form_submit_button("Save Store Profile", disabled=is_terminated)
+                    se_btn = st.form_submit_button(
+                        "Save Store Profile",
+                        type="primary",
+                        width="stretch",
+                        disabled=is_terminated,
+                    )
 
                     if se_btn and not is_terminated:
                         se_payload = {
@@ -2430,7 +2525,12 @@ elif selected_page == "🏢 Vendor Management":
                     ms1.metric("💵 Net Sales", f"₹{my_settle.get('total_net_sales', 0.0):,.2f}")
                     ms2.metric("🏛️ Platform Commission", f"₹{my_settle.get('total_platform_commission', 0.0):,.2f}")
                     ms3.metric("🤝 Payable Payout", f"₹{my_settle.get('total_vendor_payouts', 0.0):,.2f}")
-                    st.dataframe(pd.DataFrame(my_settle["settlements"]), width="stretch", hide_index=True)
+                    render_table(
+                        pd.DataFrame(my_settle["settlements"]),
+                        currency_cols=("gross_revenue", "discounts_total", "refunds_total", "net_sales", "platform_commission", "vendor_payout", "commission_amount", "net_payout"),
+                        int_cols=("transaction_count", "order_count", "units_sold"),
+                        decimal_cols=("commission_rate",),
+                    )
                 else:
                     st.info("No settled transactions recorded for your vendor account yet.")
 
@@ -2468,7 +2568,7 @@ elif selected_page == "🏢 Vendor Management":
                 f"⏳ **Pending Applications Queue:** {len(pending_df)} vendor application(s) await administrator approval."
             )
 
-        st.markdown("---")
+        st.divider()
 
         tab_v_pending, tab_v_list, tab_v_add, tab_v_edit, tab_v_gov, tab_v_settle = st.tabs([
             f"⏳ Pending Applications ({len(pending_df)})",
@@ -2505,9 +2605,9 @@ elif selected_page == "🏢 Vendor Management":
                     "compliance_status": "Compliance",
                     "created_at": "Submitted At",
                 })
-                st.dataframe(q_disp, width="stretch", hide_index=True)
+                render_table(q_disp, datetime_cols=("Submitted At",))
 
-                st.markdown("---")
+                st.divider()
                 pending_opts = {
                     int(row["id"]): f"#{int(row['id'])} — {row['name']} ({row.get('owner_name') or 'Owner N/A'} • {row.get('email')})"
                     for _, row in pending_df.iterrows()
@@ -2526,7 +2626,7 @@ elif selected_page == "🏢 Vendor Management":
                 d3.markdown(
                     f"**Category:** `{sel_row.get('vendor_category') or sel_row.get('business_type') or '—'}`<br>"
                     f"**Tax / GST ID:** `{sel_row.get('tax_id') or 'Not Provided'}`<br>"
-                    f"**Submitted:** `{str(sel_row.get('created_at') or '—')[:19]}`",
+                    f"**Submitted:** `{str(sel_row.get('created_at') or '—')[:16].replace('T', ' ')}`",
                     unsafe_allow_html=True,
                 )
 
@@ -2548,7 +2648,7 @@ elif selected_page == "🏢 Vendor Management":
                 )
 
                 act_c1, act_c2 = st.columns(2)
-                if act_c1.button("✅ Approve Application", key="btn_pending_approve", width="stretch"):
+                if act_c1.button("✅ Approve Application", key="btn_pending_approve", type="primary", width="stretch"):
                     st.session_state["pending_confirm_action"] = {
                         "vendor_id": int(sel_pid),
                         "vendor_name": str(sel_row.get("name")),
@@ -2558,7 +2658,7 @@ elif selected_page == "🏢 Vendor Management":
                         "notes": (pending_notes or "").strip() or "Application verified and approved by administrator.",
                     }
 
-                if act_c2.button("❌ Reject Application", key="btn_pending_reject", width="stretch"):
+                if act_c2.button("❌ Reject Application", key="btn_pending_reject", type="secondary", width="stretch"):
                     if not (pending_notes or "").strip():
                         st.error("Verification/rejection feedback notes are required before rejecting an application.")
                     else:
@@ -2580,7 +2680,7 @@ elif selected_page == "🏢 Vendor Management":
                         f"\n\n**Verification Notes:** {confirm_ctx['notes']}"
                     )
                     cf1, cf2 = st.columns(2)
-                    if cf1.button(f"Confirm {action_verb.title()}", key="btn_pending_confirm_yes", width="stretch"):
+                    if cf1.button(f"Confirm {action_verb.title()}", key="btn_pending_confirm_yes", type="primary", width="stretch"):
                         if confirm_ctx["action"] == "APPROVE":
                             t_payload = {
                                 "status": "ACTIVE",
@@ -2605,7 +2705,7 @@ elif selected_page == "🏢 Vendor Management":
                         else:
                             st.error(f"Status transition failed: {err_t}")
 
-                    if cf2.button("Cancel", key="btn_pending_confirm_no", width="stretch"):
+                    if cf2.button("Cancel", key="btn_pending_confirm_no", type="secondary", width="stretch"):
                         st.session_state.pop("pending_confirm_action", None)
                         st.rerun()
 
@@ -2627,7 +2727,7 @@ elif selected_page == "🏢 Vendor Management":
                     ]
                     if c in df_dir.columns
                 ]
-                st.dataframe(df_dir[display_cols], width="stretch", hide_index=True)
+                render_table(df_dir[display_cols], decimal_cols=("commission_rate",), datetime_cols=("created_at",))
             else:
                 st.info("No vendors found.")
 
@@ -2642,7 +2742,7 @@ elif selected_page == "🏢 Vendor Management":
                 v_tax = st.text_input("Tax / GST ID (Optional)", placeholder="e.g. 27AAACM1234F1Z5")
                 v_tier = st.selectbox("Commission Tier", options=["TIER_STARTER", "TIER_STANDARD", "TIER_PREFERRED", "TIER_ENTERPRISE"], index=1)
                 v_addr = st.text_area("Registered Address", placeholder="Street, City, State, Country")
-                submitted = st.form_submit_button("Register Vendor")
+                submitted = st.form_submit_button("Register Vendor", type="primary", width="stretch")
 
                 if submitted:
                     if not v_name or not v_email or not v_phone:
@@ -2688,7 +2788,7 @@ elif selected_page == "🏢 Vendor Management":
                     new_v_cat = st.text_input("Vendor Category / Business Type", value=str(curr_v_cat) if pd.notna(curr_v_cat) else "", disabled=is_v_term)
                     new_v_tax = st.text_input("Tax / GST ID", value=str(curr_v.get("tax_id")) if pd.notna(curr_v.get("tax_id")) and curr_v.get("tax_id") else "", disabled=is_v_term)
                     new_v_addr = st.text_area("Address", value=curr_v.get("address", "") if pd.notna(curr_v.get("address")) else "", disabled=is_v_term)
-                    update_btn = st.form_submit_button("Save Vendor Changes", disabled=is_v_term)
+                    update_btn = st.form_submit_button("Save Vendor Changes", type="primary", width="stretch", disabled=is_v_term)
 
                     if update_btn and not is_v_term:
                         payload = {
@@ -2742,7 +2842,12 @@ elif selected_page == "🏢 Vendor Management":
                         if curr_gov_v.get("commission_tier") in ["TIER_STARTER", "TIER_STANDARD", "TIER_PREFERRED", "TIER_ENTERPRISE"] else 1,
                     )
                     gov_notes = st.text_input("Governance Audit Notes*", placeholder="Reason for status change or tier adjustment")
-                    gov_submit = st.form_submit_button("Execute Status Transition", disabled=(len(legal_targets) == 0 and target_status == curr_gov_status))
+                    gov_submit = st.form_submit_button(
+                        "Execute Status Transition",
+                        type="primary",
+                        width="stretch",
+                        disabled=(len(legal_targets) == 0 and target_status == curr_gov_status),
+                    )
 
                     if gov_submit:
                         if not gov_notes:
@@ -2774,7 +2879,12 @@ elif selected_page == "🏢 Vendor Management":
                 s_c2.metric("🏛️ Platform Commission", f"₹{settle_data.get('total_platform_commission', 0.0):,.2f}")
                 s_c3.metric("🤝 Total Payable Payouts", f"₹{settle_data.get('total_vendor_payouts', 0.0):,.2f}")
 
-                st.dataframe(pd.DataFrame(settle_data["settlements"]), width="stretch")
+                render_table(
+                    pd.DataFrame(settle_data["settlements"]),
+                    currency_cols=("gross_revenue", "discounts_total", "refunds_total", "net_sales", "platform_commission", "vendor_payout", "commission_amount", "net_payout"),
+                    int_cols=("transaction_count", "order_count", "units_sold"),
+                    decimal_cols=("commission_rate",),
+                )
             else:
                 st.info("No vendor settlement records available.")
 
@@ -2792,7 +2902,7 @@ elif selected_page == "📦 Product Management":
         my_v_prof_prod = fetch_my_vendor_profile()
         vendor_ops_allowed = is_vendor_operational(my_v_prof_prod)
         render_vendor_status_banner(my_v_prof_prod)
-        st.markdown("---")
+        st.divider()
 
     df_products = get_products_list(scope_to_vendor=True)
     df_vendors = get_vendors_list()
@@ -2804,9 +2914,9 @@ elif selected_page == "📦 Product Management":
     cat_count = df_products["category"].nunique() if ("category" in df_products.columns and not df_products.empty) else 0
     p3.metric("🏷️ Categories", cat_count)
 
-    st.markdown("---")
+    st.divider()
 
-    tab_p_list, tab_p_add, tab_p_edit, tab_p_norm = st.tabs(["📋 Catalog Table", "➕ Add Product", "✏️ Edit Product", "🏷️ Catalog Normalizer & Audit (Stage 5)"])
+    tab_p_list, tab_p_add, tab_p_edit, tab_p_norm = st.tabs(["📋 Catalog Table", "➕ Add Product", "✏️ Edit Product", "🏷️ Catalog Normalizer & Audit"])
 
     with tab_p_list:
         st.subheader("My Vendor Catalog" if current_role == "VENDOR" else "Active Catalog")
@@ -2814,9 +2924,9 @@ elif selected_page == "📦 Product Management":
             if not df_vendors.empty and "vendor_id" in df_products.columns:
                 merged_p = df_products.merge(df_vendors[["id", "name"]], left_on="vendor_id", right_on="id", suffixes=("", "_vendor"))
                 display_cols = [c for c in ["id", "name", "category", "price", "name_vendor", "description"] if c in merged_p.columns]
-                st.dataframe(merged_p[display_cols].rename(columns={"name_vendor": "vendor"}), width="stretch")
+                render_table(merged_p[display_cols].rename(columns={"name_vendor": "vendor"}), currency_cols=("price",))
             else:
-                st.dataframe(df_products, width="stretch")
+                render_table(df_products, currency_cols=("price", "cost_price"))
         else:
             st.info("No products found for your store." if current_role == "VENDOR" else "No products found in the catalog.")
 
@@ -2838,7 +2948,7 @@ elif selected_page == "📦 Product Management":
                 st.number_input("Unit Price (₹)*", min_value=1.0, value=999.0, disabled=True)
                 st.text_input("Category*", placeholder="Electronics", disabled=True)
                 st.text_area("Product Description", disabled=True)
-                st.form_submit_button("Add Product (Approval Required)", disabled=True)
+                st.form_submit_button("Add Product (Approval Required)", disabled=True, width="stretch")
         elif df_vendors.empty:
             st.error("No registered vendors found. At least one approved vendor is required.")
         else:
@@ -2862,7 +2972,7 @@ elif selected_page == "📦 Product Management":
                     key="sb_add_prod_vid",
                 )
                 p_desc = st.text_area("Product Description", placeholder="Key specifications and product features")
-                p_sub = st.form_submit_button("Add Product")
+                p_sub = st.form_submit_button("Add Product", type="primary", width="stretch")
 
                 if p_sub:
                     if current_role == "VENDOR" and not vendor_ops_allowed:
@@ -2894,7 +3004,7 @@ elif selected_page == "📦 Product Management":
                 f"⛔ **Restricted Action:** Editing products is disabled while your vendor status is "
                 f"`{my_v_prof_prod.get('status') if my_v_prof_prod else 'UNAPPROVED'}`."
             )
-            st.button("Save Product Changes (Approval Required)", disabled=True, key="btn_edit_prod_locked")
+            st.button("Save Product Changes (Approval Required)", disabled=True, key="btn_edit_prod_locked", width="stretch")
         elif df_products.empty:
             st.info("No products available to edit.")
         else:
@@ -2908,7 +3018,7 @@ elif selected_page == "📦 Product Management":
                 edit_price = st.number_input("Price (₹)", min_value=1.0, value=float(curr_p["price"]), step=50.0)
                 edit_cat = st.text_input("Category", value=curr_p.get("category", "") if pd.notna(curr_p.get("category")) else "")
                 edit_desc = st.text_area("Description", value=curr_p.get("description", "") if pd.notna(curr_p.get("description")) else "")
-                save_p_btn = st.form_submit_button("Save Product Changes")
+                save_p_btn = st.form_submit_button("Save Product Changes", type="primary", width="stretch")
 
                 if save_p_btn:
                     if current_role == "VENDOR" and not vendor_ops_allowed:
@@ -2928,7 +3038,7 @@ elif selected_page == "📦 Product Management":
                             st.error(f"Failed to update product: {err}")
 
     with tab_p_norm:
-        st.subheader("🏷️ Catalog Normalizer & Attribute Audit (Stage 5)")
+        st.subheader("🏷️ Catalog Normalizer & Attribute Audit")
         st.caption("Aggregates vendor catalogs into canonical 2-tier categories, extracts physical units, infers brands, flags price anomalies and duplicate listings.")
         norm_data = api_get("/catalog/normalize") if (is_live_api and _api_reachable_this_run) else None
         if not norm_data:
@@ -2976,7 +3086,10 @@ elif selected_page == "📦 Product Management":
                         "Quality": f"{item['quality_score']:.0f}%",
                         "Audit Flags": ", ".join(item.get("flags", [])) if item.get("flags") else "Clean",
                     })
-                st.dataframe(pd.DataFrame(items_table), width="stretch")
+                render_table(
+                    pd.DataFrame(items_table),
+                    currency_cols=("Price (₹)", "Cost (₹)"),
+                )
             else:
                 st.info("No vendor products available for attribute audit.")
         else:
@@ -2996,7 +3109,7 @@ elif selected_page == "📋 Inventory Management":
         my_v_prof_inv = fetch_my_vendor_profile()
         inv_ops_allowed = is_vendor_operational(my_v_prof_inv)
         render_vendor_status_banner(my_v_prof_inv)
-        st.markdown("---")
+        st.divider()
 
     inv_status = get_inventory_status_records()
 
@@ -3014,14 +3127,14 @@ elif selected_page == "📋 Inventory Management":
     i3.metric("🟢 Healthy Stock Items", healthy_count)
     i4.metric("🚨 Low / Out of Stock", low_count, delta=-low_count if low_count > 0 else 0, delta_color="inverse")
 
-    st.markdown("---")
+    st.divider()
 
     # Active Low Stock Alerts Banner
     alerts = [item for item in inv_status if item.get("status") != "HEALTHY"] if inv_status else []
     if alerts:
         st.error(f"🚨 **Action Required:** {len(alerts)} item(s) are at or below reorder threshold!")
         df_al = pd.DataFrame(alerts)[["product_name", "warehouse", "current_stock", "reorder_level", "status"]]
-        st.dataframe(df_al, width="stretch")
+        render_table(df_al, int_cols=("current_stock", "reorder_level"))
 
     tab_inv_grid, tab_inv_intel, tab_inv_move, tab_inv_audit, tab_inv_replenish = st.tabs([
         "📊 Current Stock Levels",
@@ -3034,9 +3147,10 @@ elif selected_page == "📋 Inventory Management":
     with tab_inv_grid:
         st.subheader("Warehouse Stock Levels")
         if not df_status.empty:
-            st.dataframe(
+            render_table(
                 df_status[["product_id", "product_name", "warehouse", "current_stock", "reorder_level", "stock_value", "status"]],
-                width="stretch",
+                currency_cols=("stock_value",),
+                int_cols=("current_stock", "reorder_level"),
             )
         else:
             st.info("No inventory items recorded for this scope yet.")
@@ -3062,7 +3176,7 @@ elif selected_page == "📋 Inventory Management":
                         "CRITICAL": "#EF4444",
                     },
                 )
-                style_chart(fig_st)
+                style_chart(fig_st, height=CHART_HEIGHT_MD)
                 st.plotly_chart(fig_st, width="stretch")
             with inv_col2:
                 fig_val = px.bar(
@@ -3074,7 +3188,7 @@ elif selected_page == "📋 Inventory Management":
                     color="stock_value",
                     color_continuous_scale=BRAND_CONTINUOUS_SCALE,
                 )
-                style_chart(fig_val, show_legend=False)
+                style_chart(fig_val, height=CHART_HEIGHT_MD, show_legend=False)
                 fig_val.update_layout(xaxis_tickangle=-28, coloraxis_showscale=False)
                 st.plotly_chart(fig_val, width="stretch")
         else:
@@ -3093,7 +3207,7 @@ elif selected_page == "📋 Inventory Management":
                 st.selectbox("Product to Adjust", options=["Unavailable until approved"], disabled=True)
                 st.selectbox("Movement Type", ["RESTOCK", "ADJUSTMENT", "TRANSFER", "RETURN"], disabled=True)
                 st.number_input("Quantity Units", min_value=1, value=25, disabled=True)
-                st.form_submit_button("Record Movement & Update Stock (Approval Required)", disabled=True)
+                st.form_submit_button("Record Movement & Update Stock (Approval Required)", disabled=True, width="stretch")
         elif not inv_status:
             st.info("No products found in your inventory yet. List an approved product first to manage stock.")
         else:
@@ -3105,7 +3219,7 @@ elif selected_page == "📋 Inventory Management":
                 m_src = st.text_input("Source Warehouse", value="Supplier / Vendor")
                 m_tgt = st.text_input("Target Warehouse", value="Main Distribution Center")
                 m_notes = st.text_area("Audit Notes", placeholder="e.g. Purchase Order #PO-9481 replenishment")
-                m_submit = st.form_submit_button("Record Movement & Update Stock")
+                m_submit = st.form_submit_button("Record Movement & Update Stock", type="primary", width="stretch")
 
                 if m_submit:
                     if current_role == "VENDOR" and not inv_ops_allowed:
@@ -3130,7 +3244,7 @@ elif selected_page == "📋 Inventory Management":
         st.subheader("Recent Stock Movements Audit Trail")
         movements = get_stock_movements_records(limit=100)
         if movements:
-            st.dataframe(pd.DataFrame(movements), width="stretch")
+            render_table(pd.DataFrame(movements), int_cols=("quantity",), datetime_cols=("created_at",))
         else:
             st.info("No stock movement records found for your inventory scope.")
 
@@ -3154,7 +3268,11 @@ elif selected_page == "📋 Inventory Management":
         if replenish_data:
             df_rep = pd.DataFrame(replenish_data)
             cols_to_show = [c for c in ["product_name", "current_stock", "avg_daily_demand", "safety_stock", "reorder_point", "recommended_order_quantity", "urgency"] if c in df_rep.columns]
-            st.dataframe(df_rep[cols_to_show], width="stretch")
+            render_table(
+                df_rep[cols_to_show],
+                int_cols=("current_stock", "safety_stock", "reorder_point", "recommended_order_quantity"),
+                decimal_cols=("avg_daily_demand",),
+            )
         else:
             st.info("No replenishment recommendations available for this inventory scope.")
 
@@ -3182,17 +3300,22 @@ elif selected_page == "💳 Transactions":
         t2.metric("🧾 Total Orders", len(df_tx))
         t3.metric("🧺 Average Order Value", f"₹{avg_basket:,.2f}")
 
-        st.markdown("---")
+        st.divider()
         search_kw = st.text_input("🔍 Filter Transactions by Product or Vendor Name", "")
         if search_kw:
             df_filtered = df_tx[df_tx["product_name"].str.contains(search_kw, case=False, na=False) | df_tx["vendor_name"].str.contains(search_kw, case=False, na=False)]
         else:
             df_filtered = df_tx
 
-        st.dataframe(df_filtered, width="stretch")
+        render_table(
+            df_filtered,
+            currency_cols=("unit_price", "amount"),
+            int_cols=("quantity",),
+            datetime_cols=("transaction_date",),
+        )
 
         if current_role not in ("VENDOR", "CUSTOMER"):
-            st.markdown("---")
+            st.divider()
             st.subheader("🛡️ Safe Refund Terminal (Idempotent & Stock-Aware)")
             st.caption("Issue full or partial refunds with cryptographic idempotency keys, automatic payment status updates, and optional inventory restocking.")
             if not is_live_api:
@@ -3208,7 +3331,7 @@ elif selected_page == "💳 Transactions":
                     ref_qty = r_c4.number_input("Units to Return", min_value=0, step=1, value=0)
                     ref_reason = r_c5.text_input("Refund Audit Reason*", placeholder="e.g. Customer return, damaged goods, sizing exchange")
 
-                    ref_submit = st.form_submit_button("Process Safe Refund")
+                    ref_submit = st.form_submit_button("Process Safe Refund", type="primary", width="stretch")
                     if ref_submit:
                         if not ref_reason:
                             st.error("Audit reason is required for processing refunds.")
@@ -3309,14 +3432,14 @@ elif selected_page == "👥 Customer Analytics":
         c3.metric("🔁 Repeat Rate", f"{repeat_pct:.1f}%")
         c4.metric("💰 Average Spend", f"₹{avg_spend:,.2f}")
 
-        st.markdown("---")
+        st.divider()
 
         tab_cust_rfm, tab_cust_churn, tab_cust_cohorts, tab_cust_clv, tab_cust_funnel = st.tabs([
             "📊 RFM & Personas",
-            "⚠️ Predictive Churn (Stage 5)",
-            "📅 Cohort Retention (Stage 5)",
-            "💎 Predictive CLV (Stage 5)",
-            "🔄 Conversion Funnel (Stage 5)",
+            "⚠️ Predictive Churn",
+            "📅 Cohort Retention",
+            "💎 Predictive CLV",
+            "🔄 Conversion Funnel",
         ])
 
         with tab_cust_rfm:
@@ -3347,7 +3470,7 @@ elif selected_page == "👥 Customer Analytics":
                         hole=0.48,
                         color_discrete_sequence=BRAND_PALETTE,
                     )
-                    style_chart(fig_pie, height=300)
+                    style_chart(fig_pie, height=CHART_HEIGHT_SM)
                     st.plotly_chart(fig_pie, width="stretch")
 
             with c_right:
@@ -3371,10 +3494,10 @@ elif selected_page == "👥 Customer Analytics":
                         hover_data=[c for c in ["name", "aov"] if c in df_cust_seg.columns],
                         labels={"recency": "Recency (Days Since Last Order)", "monetary": "Lifetime Monetary Spend (₹)"},
                     )
-                    style_chart(fig_scat)
+                    style_chart(fig_scat, height=CHART_HEIGHT_MD)
                     st.plotly_chart(fig_scat, width="stretch")
 
-            st.markdown("---")
+            st.divider()
             st.subheader("📊 Customer Spend Distribution")
             if rfm_data:
                 df_hist = pd.DataFrame(rfm_data)
@@ -3388,10 +3511,10 @@ elif selected_page == "👥 Customer Analytics":
                         labels={m_col: "Lifetime Spend (₹)", "count": "Customer Count"},
                         color_discrete_sequence=["#8B5CF6"],
                     )
-                    style_chart(fig_hist)
+                    style_chart(fig_hist, height=CHART_HEIGHT_MD)
                     st.plotly_chart(fig_hist, width="stretch")
 
-            st.markdown("---")
+            st.divider()
             st.subheader("📋 Customer RFM Metrics Table")
             if rfm_data:
                 df_table = pd.DataFrame(rfm_data)
@@ -3403,10 +3526,14 @@ elif selected_page == "👥 Customer Analytics":
                     df_table["aov"] = df_table["avg_order_value"]
 
                 show_cols = [c for c in ["customer_id", "name", "email", "recency", "frequency", "monetary", "aov", "persona"] if c in df_table.columns]
-                st.dataframe(df_table[show_cols], width="stretch")
+                render_table(
+                    df_table[show_cols],
+                    currency_cols=("monetary", "aov"),
+                    int_cols=("recency", "frequency"),
+                )
 
         with tab_cust_churn:
-            st.subheader("⚠️ Supervised Customer Churn Prediction (Stage 5)")
+            st.subheader("⚠️ Supervised Customer Churn Prediction")
             st.caption("L2-regularized logistic classification on Jan–Sep 2024 features against Oct–Dec 2024 retention outcomes (zero target leakage).")
             churn_res = api_get("/analytics/customers/churn") if is_live_api else None
             if not churn_res:
@@ -3429,7 +3556,7 @@ elif selected_page == "👥 Customer Analytics":
                 ch_c3.metric("🟢 Low Churn Risk", churn_res.get("low_risk_count", 0))
                 ch_c4.metric("📈 5-Fold CV ROC-AUC", f"{cm.get('roc_auc_mean', 0.0):.3f}")
 
-                st.markdown("---")
+                st.divider()
                 ch_m1, ch_m2, ch_m3, ch_m4 = st.columns(4)
                 ch_m1.metric("🎯 Precision (CV)", f"{cm.get('precision_mean', 0.0):.3f}")
                 ch_m2.metric("🔄 Recall (CV)", f"{cm.get('recall_mean', 0.0):.3f}")
@@ -3456,10 +3583,10 @@ elif selected_page == "👥 Customer Analytics":
                             "Obs Spend (₹)": f"₹{c['monetary_obs']:,.2f}",
                             "Top Risk Drivers": drivers_str or "Baseline Profile",
                         })
-                    st.dataframe(pd.DataFrame(ch_table), width="stretch")
+                    render_table(pd.DataFrame(ch_table), int_cols=("Obs Orders",))
 
         with tab_cust_cohorts:
-            st.subheader("📅 Customer Signup Cohort Retention Heatmap (Stage 5)")
+            st.subheader("📅 Customer Signup Cohort Retention Heatmap")
             st.caption("Tracks monthly customer activity and percentage retention across all 12 calendar months of 2024 for customer cohorts.")
             cohort_res = api_get("/analytics/customers/cohorts") if is_live_api else None
             if not cohort_res:
@@ -3494,13 +3621,13 @@ elif selected_page == "👥 Customer Analytics":
                     aspect="auto",
                     text_auto=".1f",
                 )
-                style_chart(fig_cohort)
+                style_chart(fig_cohort, height=CHART_HEIGHT_MD)
                 st.plotly_chart(fig_cohort, width="stretch")
 
                 st.caption(f"ℹ️ {cohort_res.get('methodology_note', '')}")
 
         with tab_cust_clv:
-            st.subheader("💎 Predictive Customer Lifetime Value (CLV) (Stage 5)")
+            st.subheader("💎 Predictive Customer Lifetime Value (CLV)")
             st.caption("Distinguishes historical customer spend from 12-month forward predictive value using Bayesian shrinkage AOV and recency decay.")
             clv_res = api_get("/analytics/customers/clv") if is_live_api else None
             if not clv_res:
@@ -3522,12 +3649,12 @@ elif selected_page == "👥 Customer Analytics":
                 clv_c3.metric("📊 Mean Total CLV", f"₹{clv_res.get('mean_clv', 0.0):,.2f}")
                 clv_c4.metric("📈 Median Total CLV", f"₹{clv_res.get('median_clv', 0.0):,.2f}")
 
-                st.markdown("---")
+                st.divider()
                 if clv_res.get("clv_tiers_distribution"):
                     st.markdown("##### 🏆 Loyalty Tier Distribution")
                     tier_df = pd.DataFrame(list(clv_res["clv_tiers_distribution"].items()), columns=["Tier", "Customer Count"])
                     fig_tier = px.bar(tier_df, x="Tier", y="Customer Count", color="Tier", color_discrete_sequence=BRAND_PALETTE)
-                    style_chart(fig_tier, show_legend=False)
+                    style_chart(fig_tier, height=CHART_HEIGHT_MD, show_legend=False)
                     st.plotly_chart(fig_tier, width="stretch")
 
                 st.markdown("##### 📋 Customer CLV Predictions & Uncertainty Bounds")
@@ -3545,11 +3672,11 @@ elif selected_page == "👥 Customer Analytics":
                         "CLV Tier": c["clv_tier"],
                         "90% Bounds": f"₹{c['clv_lower_bound']:,.0f} – ₹{c['clv_upper_bound']:,.0f}",
                     })
-                st.dataframe(pd.DataFrame(clv_table), width="stretch")
+                render_table(pd.DataFrame(clv_table), int_cols=("Orders",))
                 st.caption(f"ℹ️ {clv_res.get('model_assumptions', '')}")
 
         with tab_cust_funnel:
-            st.subheader("🔄 Empirical Conversion Funnel (Stage 5)")
+            st.subheader("🔄 Empirical Conversion Funnel")
             st.caption("Calculates stage-by-stage drop-off and conversion rates across verified empirical interactions (View ➜ Cart ➜ Purchase).")
             funnel_res = api_get("/analytics/customers/conversion-funnel") if is_live_api else None
             if not funnel_res:
@@ -3570,7 +3697,7 @@ elif selected_page == "👥 Customer Analytics":
                 fn_c2.metric("💳 Purchasing Customers", funnel_res.get("total_purchasing_customers", 0))
                 fn_c3.metric("🎯 Overall Conversion Rate", f"{funnel_res.get('overall_funnel_conversion_pct', 0.0):.1f}%")
 
-                st.markdown("---")
+                st.divider()
                 stages = funnel_res["stages"]
                 stage_names = [s["stage_name"] for s in stages]
                 event_counts = [s["total_events"] for s in stages]
@@ -3581,10 +3708,14 @@ elif selected_page == "👥 Customer Analytics":
                     textinfo="value+percent initial",
                     marker={"color": ["#111827", "#8B5CF6", "#38BDF8"]},
                 ))
-                style_chart(fig_funnel)
+                style_chart(fig_funnel, height=CHART_HEIGHT_MD)
                 st.plotly_chart(fig_funnel, width="stretch")
 
-                st.dataframe(pd.DataFrame(stages)[["stage_name", "event_type", "total_events", "unique_users", "conversion_from_previous_pct", "dropoff_from_previous_pct", "overall_conversion_pct"]], width="stretch")
+                render_table(
+                    pd.DataFrame(stages)[["stage_name", "event_type", "total_events", "unique_users", "conversion_from_previous_pct", "dropoff_from_previous_pct", "overall_conversion_pct"]],
+                    int_cols=("total_events", "unique_users"),
+                    pct_cols=("conversion_from_previous_pct", "dropoff_from_previous_pct", "overall_conversion_pct"),
+                )
                 st.info(f"🛡️ {funnel_res.get('data_authenticity_declaration', '')}")
 
 
@@ -3685,8 +3816,9 @@ elif selected_page == "📈 Demand Forecasting":
                 title=f"Demand Projection: {forecast_res.get('product_name', 'Product')}",
                 xaxis_title="Date",
                 yaxis_title="Units Demanded",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             )
-            style_chart(fig_f)
+            style_chart(fig_f, height=CHART_HEIGHT_MD)
             st.plotly_chart(fig_f, width="stretch")
         else:
             st.info("Insufficient historical sales data to forecast this product.")
@@ -3702,8 +3834,8 @@ elif selected_page == "🎯 Recommendations":
     st.caption("Item-Based Collaborative Filtering (Cosine Similarity) with Popularity Cold-Start Fallback and Leave-20%-Out Holdout Evaluation.")
 
     tab_rec_hybrid, tab_rec_cf = st.tabs([
-        "⚡ Hybrid Recommender (Stage 5)",
-        "🎯 Collaborative Filtering (Milestone 3)",
+        "⚡ Hybrid Recommender",
+        "🎯 Collaborative Filtering",
     ])
 
     with tab_rec_hybrid:
@@ -3740,24 +3872,15 @@ elif selected_page == "🎯 Recommendations":
 
             if hybrid_res and hybrid_res.get("recommendations"):
                 st.caption(f"ℹ️ {hybrid_res.get('explanation', '')}")
-                recs = hybrid_res["recommendations"]
-                rec_cols = st.columns(len(recs))
-                for idx, rec in enumerate(recs):
-                    with rec_cols[idx]:
-                        st.markdown(
-                            render_recommendation_card_html(
-                                name=rec["product_name"],
-                                category=rec.get("category", "General"),
-                                price=rec["price"],
-                                vendor_name=rec["vendor_name"],
-                                rec_type=rec.get("recommendation_type", "HYBRID"),
-                                score=rec.get("score", 0.0),
-                                rationale=rec.get("rationale", "Recommended matching your affinity."),
-                            ),
-                            unsafe_allow_html=True,
-                        )
+                render_recommendation_grid(
+                    hybrid_res["recommendations"],
+                    default_category="General",
+                    default_rec_type="HYBRID",
+                    default_score=0.0,
+                    default_rationale="Recommended matching your affinity.",
+                )
 
-            st.markdown("---")
+            st.divider()
             st.subheader("📊 Chronological Holdout Offline Model Evaluation (Oct–Dec 2024)")
             h_eval = api_get("/recommendations/hybrid/evaluation?k=5") if is_live_api else None
             if not h_eval:
@@ -3791,7 +3914,7 @@ elif selected_page == "🎯 Recommendations":
                             "Precision@5": f"{m_metrics.get('precision', 0.0):.3f}" if "precision" in m_metrics else "—",
                             "Recall@5": f"{m_metrics.get('recall', 0.0):.3f}" if "recall" in m_metrics else "—",
                         })
-                    st.dataframe(pd.DataFrame(comp_rows), width="stretch")
+                    render_table(pd.DataFrame(comp_rows))
 
     with tab_rec_cf:
         eval_data = api_get("/recommendations/evaluation") if is_live_api else None
@@ -3806,8 +3929,8 @@ elif selected_page == "🎯 Recommendations":
             ev2.metric("🔄 Recall@3", f"{rec3:.1f}%")
             ev3.metric("⚡ Hit Rate@5", f"{hr5:.1f}%")
             ev4.metric("🎯 Precision@3", f"{prec3:.1f}%")
-            st.caption("ℹ️ Relevance Target (>= 75%) is verified by Hit Rate@3 (93.8%) and Recall@3 (85.9%). Precision@K is mathematically capped by ground truth sparsity (|T_test| / K) since users have on average 1-2 items in the test holdout.")
-            st.markdown("---")
+            st.caption(f"ℹ️ Relevance Target (>= 75%) is tracked via Hit Rate@3 ({hr3:.1f}%) and Recall@3 ({rec3:.1f}%). Precision@K is bounded by holdout test sparsity (|T_test| / K).")
+            st.divider()
 
         df_cust = csv_data["customers"]
         if not df_cust.empty:
@@ -3837,7 +3960,7 @@ elif selected_page == "🎯 Recommendations":
                             "product_name": row["name"],
                             "category": row.get("category", "General"),
                             "price": float(row["price"]),
-                            "vendor_name": row.get("name_vendor", "StockPilot Vendor"),
+                            "vendor_name": row.get("name_vendor", "ShopSense Vendor"),
                             "score": round(float(row["quantity"]), 1),
                             "rationale": f"Catalog Best-Seller ({row['quantity']} units sold across platform).",
                         }
@@ -3854,28 +3977,19 @@ elif selected_page == "🎯 Recommendations":
             if rec_res and rec_res.get("recommendations"):
                 rec_type = "✨ Personalized Collaborative Filtering" if rec_res.get("is_personalized") else "🌟 Catalog Best-Sellers (Popularity Fallback)"
                 st.caption(f"Recommendation Engine Mode: **{rec_type}**")
-
-                rec_cols = st.columns(len(rec_res["recommendations"]))
-                for idx, rec in enumerate(rec_res["recommendations"]):
-                    with rec_cols[idx]:
-                        st.markdown(
-                            render_recommendation_card_html(
-                                name=rec["product_name"],
-                                category=rec.get("category", "Catalog"),
-                                price=rec["price"],
-                                vendor_name=rec["vendor_name"],
-                                rec_type=rec.get("recommendation_type", "COLLAB_FILTER"),
-                                score=rec.get("score", 4.5),
-                                rationale=rec.get("rationale", "Recommended based on collaborative similarity."),
-                            ),
-                            unsafe_allow_html=True,
-                        )
+                render_recommendation_grid(
+                    rec_res["recommendations"],
+                    default_category="Catalog",
+                    default_rec_type="COLLAB_FILTER",
+                    default_score=4.5,
+                    default_rationale="Recommended based on collaborative similarity.",
+                )
         else:
             st.info("No customer data available.")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# 9. 🛍️ CUSTOMER CATALOG SHOWCASE (PRIORITY 3 DEMONSTRATION VIEW)
+# 9. 🛍️ CUSTOMER CATALOG SHOWCASE
 # ═════════════════════════════════════════════════════════════════════════════
 elif selected_page == "🛍️ Customer Catalog":
     df_products = get_products_list(scope_to_vendor=False)
@@ -3988,17 +4102,19 @@ elif selected_page == "⚡ ETL & Data Warehouse":
                 c4.metric("Failed", failed_n)
                 c5.metric("Total Ingested GMV", f"₹{df_b['total_gross_value'].sum():,.2f}")
 
-                st.dataframe(
+                render_table(
                     df_b[[
                         "batch_id", "source_system", "original_filename", "status",
                         "total_records", "committed_records", "duplicate_records",
                         "quarantined_records", "total_gross_value", "processing_duration_ms", "created_at"
                     ]],
-                    width="stretch",
+                    currency_cols=("total_gross_value",),
+                    int_cols=("total_records", "committed_records", "duplicate_records", "quarantined_records"),
+                    decimal_cols=("processing_duration_ms",),
                 )
 
                 # Batch Inspector
-                st.markdown("---")
+                st.divider()
                 st.markdown("#### 🔎 Inspect Batch Reconciliation & Staged Records")
                 batch_choices = df_b["batch_id"].tolist()
                 chosen_batch_id = st.selectbox("Select Batch ID to Inspect", batch_choices)
@@ -4033,7 +4149,7 @@ elif selected_page == "⚡ ETL & Data Warehouse":
                     stg_records, stg_tot = etl_service.list_batch_staging_records(db, chosen_batch_id, limit=50)
                     if stg_records:
                         st.markdown(f"**Staged Records ({stg_tot} total, displaying latest 50):**")
-                        st.dataframe(pd.DataFrame(stg_records)[["staging_id", "row_number", "source_transaction_id", "status", "validation_errors", "target_transaction_id"]], width="stretch")
+                        render_table(pd.DataFrame(stg_records)[["staging_id", "row_number", "source_transaction_id", "status", "validation_errors", "target_transaction_id"]])
             else:
                 st.info("No ETL batches have been uploaded yet. Use the 'Bulk Ingestion' tab to upload CSV data.")
         finally:
@@ -4062,11 +4178,11 @@ elif selected_page == "⚡ ETL & Data Warehouse":
             try:
                 preview_df = pd.read_csv(io.BytesIO(file_bytes), nrows=5)
                 st.markdown("**File Preview (First 5 Rows):**")
-                st.dataframe(preview_df, width="stretch")
+                render_table(preview_df)
             except Exception as e:
                 st.warning(f"Could not preview CSV: {e}")
 
-            if st.button("🚀 Process Bulk Ingestion", type="primary"):
+            if st.button("🚀 Process Bulk Ingestion", type="primary", width="stretch"):
                 with st.spinner("Processing ingestion pipeline (staging, validation, deduplication, loading)..."):
                     db = SessionLocal()
                     try:
@@ -4110,15 +4226,15 @@ elif selected_page == "⚡ ETL & Data Warehouse":
 
             if quarantine_list:
                 df_q = pd.DataFrame(quarantine_list)
-                st.dataframe(
+                render_table(
                     df_q[[
                         "quarantine_id", "batch_id", "row_number", "source_transaction_id",
                         "error_category", "error_details", "resolution_status", "reprocessing_attempts", "created_at"
                     ]],
-                    width="stretch",
+                    int_cols=("row_number", "reprocessing_attempts"),
                 )
 
-                st.markdown("---")
+                st.divider()
                 st.markdown("#### 🛠️ Triage & Reprocess Quarantined Record")
                 q_ids = df_q["quarantine_id"].tolist()
                 sel_qid = st.selectbox("Select Quarantine ID to Correct", q_ids)
@@ -4146,7 +4262,7 @@ elif selected_page == "⚡ ETL & Data Warehouse":
                             corr_price = corr_cols2[1].text_input("Unit Price", value=str(raw_dict.get("unit_price", "")))
                             corr_disc = corr_cols2[2].text_input("Discount Amount", value=str(raw_dict.get("discount_amount", "0.0")))
 
-                            submit_corr = st.form_submit_button("Retry Validation & Commit Record")
+                            submit_corr = st.form_submit_button("Retry Validation & Commit Record", type="primary", width="stretch")
                             if submit_corr:
                                 corrected_payload = {
                                     "product_id": corr_pid,
@@ -4191,7 +4307,7 @@ elif selected_page == "⚡ ETL & Data Warehouse":
             q_c4.metric("Warehouse Mart Net Sales", f"₹{mart_m.get('mart_net_sales', 0):,.2f}")
 
             # Verification cards
-            st.markdown("---")
+            st.divider()
             vc1, vc2 = st.columns(2)
             with vc1:
                 st.markdown("#### 🛡️ Referential & Deduplication Integrity")
@@ -4206,7 +4322,7 @@ elif selected_page == "⚡ ETL & Data Warehouse":
                     st.error("❌ Integrity check failed")
 
             with vc2:
-                st.markdown("#### ⚖️ Stage 4 Financial Governance & Nullable COGS")
+                st.markdown("#### ⚖️ Financial Governance & Nullable COGS")
                 fin_gov = report.get("financial_governance", {})
                 st.write(f"- Cost-Verified Products: `{fin_gov.get('costed_products')}`")
                 st.write(f"- Uncosted Legacy Products: `{fin_gov.get('uncosted_legacy_products')}` (NULL cost_price)")
@@ -4218,14 +4334,14 @@ elif selected_page == "⚡ ETL & Data Warehouse":
 
     with tab_mart:
         st.subheader("Dimensional Daily Sales Mart (Data Warehouse)")
-        st.caption("Granular aggregation at (Date, Product, Vendor) grain with Stage 4 financial profit calculations.")
+        st.caption("Granular aggregation at (Date, Product, Vendor) grain with audited financial profit calculations.")
 
         db = SessionLocal()
         try:
             m_c1, m_c2 = st.columns([3, 1])
             with m_c2:
                 rebuild_toggle = st.checkbox("Full Historical Rebuild", value=False)
-                if st.button("🔄 Refresh Sales Mart", type="secondary"):
+                if st.button("🔄 Refresh Sales Mart", type="secondary", width="stretch"):
                     with st.spinner("Aggregating dimensional mart..."):
                         refresh_res = etl_service.refresh_daily_sales_mart(db=db, full_rebuild=rebuild_toggle)
                         st.success(f"{refresh_res.get('message')}")
@@ -4245,7 +4361,7 @@ elif selected_page == "⚡ ETL & Data Warehouse":
                 df_mart = pd.DataFrame(records)
 
                 # Daily sales trend chart
-                st.markdown("---")
+                st.divider()
                 st.markdown("#### 📈 Historical Daily Sales Trend (GMV & Net Sales)")
                 daily_trend = (
                     df_mart.groupby("date")[["gross_sales_gmv", "net_sales"]]
@@ -4273,19 +4389,23 @@ elif selected_page == "⚡ ETL & Data Warehouse":
                     xaxis_title="Date",
                     yaxis_title="Amount (₹)",
                     hovermode="x unified",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                 )
-                style_chart(fig_trend, height=350)
+                style_chart(fig_trend, height=CHART_HEIGHT_MD)
                 st.plotly_chart(fig_trend, width="stretch")
 
                 # Table
                 st.markdown("#### 📋 Dimensional Records (Date x Product x Vendor)")
-                st.dataframe(
+                render_table(
                     df_mart[[
                         "date", "product_id", "vendor_id", "category",
                         "units_sold", "gross_sales_gmv", "discounts_total", "refunds_total", "net_sales",
                         "known_cogs", "reported_gross_profit", "cogs_coverage_pct", "transaction_count"
                     ]],
-                    width="stretch",
+                    currency_cols=("gross_sales_gmv", "discounts_total", "refunds_total", "net_sales", "known_cogs", "reported_gross_profit"),
+                    pct_cols=("cogs_coverage_pct",),
+                    int_cols=("units_sold", "transaction_count"),
+                    date_cols=("date",),
                 )
             else:
                 st.info("Daily sales mart is currently empty. Click 'Refresh Sales Mart' above to populate from transactions.")
@@ -4316,5 +4436,10 @@ elif selected_page == "🩺 Integration Status / System Health":
     if current_role in ("VENDOR", "CUSTOMER"):
         st.error("🔒 Access Denied: Administrator privileges are required to access system diagnostics.")
     else:
-        render_integration_status_section(live_api=is_live_api, api_online=api_is_online, key_prefix="page_health")
+        render_integration_status_section(
+            live_api=is_live_api,
+            api_online=api_is_online,
+            key_prefix="page_health",
+            show_header=False,
+        )
 
