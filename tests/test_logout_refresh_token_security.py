@@ -17,10 +17,13 @@ Verifies:
 
 from datetime import timedelta
 import logging
+from pathlib import Path
 import types
 
 import pytest
 from streamlit.testing.v1 import AppTest
+
+DASHBOARD_PATH = Path(__file__).resolve().parent.parent / "dashboard" / "dashboard.py"
 
 from app.core.security import hash_password, hash_token, create_access_token
 from app.models.user import User, RefreshToken, UserRole
@@ -141,7 +144,7 @@ def test_ui_login_and_logout_submits_refresh_token_revokes_server_and_clears_ses
     recorded_posts = _bridge_dashboard_http(client, db_session, monkeypatch)
 
     with caplog.at_level(logging.DEBUG):
-        at = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+        at = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
         assert len(at.exception) == 0
         assert len(at.radio) == 0
 
@@ -180,7 +183,7 @@ def test_ui_login_and_logout_submits_refresh_token_revokes_server_and_clears_ses
     assert client.get("/analytics/executive/summary", headers=auth_headers).status_code == 200
 
     # Carry full authenticated session to post-login rerun frame & trigger UI Log Out
-    at_logged_in = AppTest.from_file("dashboard/dashboard.py")
+    at_logged_in = AppTest.from_file(DASHBOARD_PATH)
     at_logged_in.session_state["auth_token"] = access_token
     at_logged_in.session_state["refresh_token"] = refresh_token
     at_logged_in.session_state["auth_mode"] = "api"
@@ -227,7 +230,7 @@ def test_ui_login_and_logout_submits_refresh_token_revokes_server_and_clears_ses
     assert "pending_confirm_action" not in at_logged_in.session_state
 
     # Next load lands cleanly on unauthenticated login gate
-    at_login_gate = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at_login_gate = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     assert len(at_login_gate.radio) == 0
     assert "Welcome to ShopSense" in _collect_rendered_text(at_login_gate)
 
@@ -262,7 +265,7 @@ def test_logout_failure_keeps_session_intact_and_allows_clean_retry(
         overrides={"/auth/logout": _failing_logout},
     )
 
-    at = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     _find_input(at, "login_email").set_value(user.email)
     _find_input(at, "login_pass").set_value("StrongPass!123")
     _find_button(at, "Sign In to ShopSense").click().run(timeout=60)
@@ -271,7 +274,7 @@ def test_logout_failure_keeps_session_intact_and_allows_clean_retry(
     refresh_token = at.session_state["refresh_token"]
 
     # 1. HTTP 500 on /auth/logout -> session preserved, error surfaced, token not exposed
-    at_s = AppTest.from_file("dashboard/dashboard.py")
+    at_s = AppTest.from_file(DASHBOARD_PATH)
     at_s.session_state["auth_token"] = access_token
     at_s.session_state["refresh_token"] = refresh_token
     at_s.session_state["auth_mode"] = "api"
@@ -338,7 +341,7 @@ def test_logout_with_expired_access_token_rotates_and_revokes_cleanly(
         expires_delta=timedelta(seconds=-10),
     )
 
-    at = AppTest.from_file("dashboard/dashboard.py")
+    at = AppTest.from_file(DASHBOARD_PATH)
     at.session_state["auth_token"] = expired_access
     at.session_state["refresh_token"] = refresh_token
     at.session_state["auth_mode"] = "api"
@@ -382,7 +385,7 @@ def test_offline_local_db_login_and_logout_revokes_refresh_token(client, db_sess
     monkeypatch.setattr(requests, "post", _offline_req)
     monkeypatch.setattr(requests, "put", _offline_req)
 
-    at = AppTest.from_file("dashboard/dashboard.py").run(timeout=60)
+    at = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)
     _find_input(at, "login_email").set_value(user.email)
     _find_input(at, "login_pass").set_value("StrongPass!123")
     _find_button(at, "Sign In to ShopSense").click().run(timeout=60)
@@ -392,7 +395,7 @@ def test_offline_local_db_login_and_logout_revokes_refresh_token(client, db_sess
     assert at.session_state["auth_mode"] == "local_db"
 
     # Carry post-login session state into fresh rerun frame (mirrors browser session behavior)
-    at_logged_in = AppTest.from_file("dashboard/dashboard.py")
+    at_logged_in = AppTest.from_file(DASHBOARD_PATH)
     at_logged_in.session_state["auth_token"] = at.session_state["auth_token"]
     at_logged_in.session_state["refresh_token"] = refresh_token
     at_logged_in.session_state["auth_mode"] = "local_db"

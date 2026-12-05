@@ -1,508 +1,490 @@
-# ShopSense / StockPilot — Multi-Vendor Retail Management, Analytics & Data Warehouse Platform
-> **Smarter Stock. Better Decisions.**  
-> *Milestones 1–4 Engineering Complete — `DEF-UAT-01..03` Resolved & `305 / 305` Regression Suite Verified | External Stakeholder UAT Pending | Docker Not Installed on Host | `100` Concurrent Users Reached (`500`-User Target Requires Multi-Worker Scale)*
+# ShopSense (`StockPilot`) — Multi-Vendor Retail Management, Analytics & Data Warehouse Platform
+
+**ShopSense** (`v1.0.0`) is an end-to-end multi-vendor retail operations, analytics, machine learning, and data warehousing platform built with **FastAPI**, **PostgreSQL**, **SQLAlchemy 2.0**, **Streamlit**, and **MLflow**. It combines transactional commerce workflows, multi-tenant JWT/RBAC security, a modular 7-stage CSV ETL pipeline, dimensional warehousing, and demand/customer intelligence models in a unified service architecture.
+
+> **Verification & Readiness Disclosure:** Engineering deliverables across Milestones 1–4 and Phases A–C are implemented and regression-tested (`337` collected tests across `28` test modules). External Stakeholder UAT remains **`PENDING EXTERNAL VALIDATION`**, live `docker compose` runtime remains **`UNVERIFIED`** on the original Windows host (Docker Engine not installed locally), and single-worker Locust load testing reached **`100` concurrent users** cleanly (`50` stable within `P95 <= 5,000 ms`, `0` failures) before hitting the latency stop (`500`-user target requires multi-worker scaling).
 
 ---
 
-## Documentation Suite (`docs/`)
+## Table of Contents
+
+1. [Project Overview](#1-project-overview)
+2. [Business Problem & Objectives](#2-business-problem--objectives)
+3. [Key Features](#3-key-features)
+4. [User Roles & Workflows](#4-user-roles--workflows)
+5. [System Architecture](#5-system-architecture)
+6. [Backend API Architecture](#6-backend-api-architecture)
+7. [Database Architecture & Schema](#7-database-architecture--schema)
+8. [ETL & Data Warehouse Pipeline](#8-etl--data-warehouse-pipeline)
+9. [Analytics & Machine-Learning Modules](#9-analytics--machine-learning-modules)
+10. [Forecasting & Customer Segmentation Methodology](#10-forecasting--customer-segmentation-methodology)
+11. [Frontend & Dashboard Experience](#11-frontend--dashboard-experience)
+12. [Authentication & Security](#12-authentication--security)
+13. [Technology Stack](#13-technology-stack)
+14. [Repository Structure](#14-repository-structure)
+15. [Installation & Environment Setup](#15-installation--environment-setup)
+16. [Database Initialization & Sample Data](#16-database-initialization--sample-data)
+17. [Running the Backend & Frontend](#17-running-the-backend--frontend)
+18. [Docker Deployment](#18-docker-deployment)
+19. [Testing & Quality Assurance](#19-testing--quality-assurance)
+20. [Benchmark & UAT Results](#20-benchmark--uat-results)
+21. [Screenshots & Demo Access](#21-screenshots--demo-access)
+22. [Limitations & Future Improvements](#22-limitations--future-improvements)
+
+---
+
+## 1. Project Overview
+
+ShopSense (`StockPilot`) is structured as a layered retail platform serving three distinct personas—platform administrators, marketplace vendors, and end customers—from a single FastAPI REST backend (`app/main.py`) backed by a 16-table PostgreSQL schema (`app/models/`) and a role-gated Streamlit web interface (`dashboard/dashboard.py`).
+
+### Documentation Suite (`docs/`)
 
 | Document | Audience | Purpose |
 | :--- | :--- | :--- |
-| [API Documentation](docs/API_DOCUMENTATION.md) | Developers & Integrators | Complete OpenAPI-verified reference across all `92` paths / `97` operations, JWT/RBAC, tenant isolation, schemas & examples |
-| [System Architecture](docs/system_architecture.md) | Engineers & Architects | End-to-end data flow (`User → Dashboard → FastAPI → Services → DB → MLflow`), 16-table schema, logging/security & monitoring boundaries |
-| [Deployment & Setup Guide](docs/deployment_setup_guide.md) | DevOps & Engineers | Local host setup, PostgreSQL, `.env` mandatory secrets, migrations, startup & Docker Compose topology *(live Docker build/runtime unverified on host)* |
-| [Operations Manual](docs/operations_manual.md) | Operators & Admins | Daily/weekly/monthly runbooks, log rotation, `/admin/health` triage, MAE/WAPE drift alerts, backups, escalation & limitations |
-| [Forecasting Validation Report](docs/forecasting_validation_report.md) | ML & Engineering | Multi-year chronological validation (`(year, month)`), dataset gaps/sparse tail, empirical `MAE=221.43` findings & quality thresholds |
-| [User Guide](docs/user_guide.md) | Admin, Vendor & Customer | Login gate, vendor onboarding/approval, Executive BI, catalog, inventory, refunds, forecasting & recommendations |
-| [UAT Test Plan](docs/uat_test_plan.md) | QA & Stakeholders | 16 role-based UAT scenarios & >= 85% acceptance criteria (**External Stakeholder UAT: `PENDING EXTERNAL VALIDATION`**) |
-| [UAT Recording Template](docs/uat_recording_template.md) | QA & Stakeholders | Developer pre-UAT execution record (`DEF-UAT-01..03` closed) + pending stakeholder evaluation & sign-off sheet |
-| [Step 12 UAT Execution Report](docs/uat_execution_report.md) | QA & Engineering | Developer functional UAT outcomes (`8 PASS / 7 PARTIAL / 1 BLOCKED / 0 FAIL`) & `DEF-UAT-01..03` closure verification |
-| [100K Benchmark Report](docs/benchmark_100k_report.md) | Performance / Eng | Milestone 4 Phase 1 vectorized 100K transaction dataset & analytics benchmark |
-| [Phase 4 Performance Report](docs/phase4_performance_report.md) | Performance / Eng | Integrated live PostgreSQL + isolated 100K relational DB baseline vs post-optimization telemetry |
-| [Step 11 Load Testing Report](docs/load_testing_report.md) | Performance / Ops | Progressive authenticated Locust load test (`50 -> 100` concurrent users reached cleanly; `500`-user target not achieved on 1-worker host) |
-| [Milestone 4 Final Report](docs/milestone4_final_report.md) | Leadership & Reviewers | Final Milestone 4 closure summary: Phases 1–5 results, `DEF-UAT-01..03` fixes, Docker/load disclosures, `305`-test pass, DB preservation & commit history |
+| [API Documentation](docs/API_DOCUMENTATION.md) | Developers & Integrators | OpenAPI-verified reference across `92` paths / `97` operations, JWT/RBAC, tenant isolation & schemas |
+| [System Architecture](docs/system_architecture.md) | Engineers & Architects | Request/data flow, `16`-table schema, security boundaries, logging, monitoring & environment variables |
+| [Deployment & Setup Guide](docs/deployment_setup_guide.md) | DevOps & Engineers | Local PostgreSQL setup, `.env` secrets, migrations, startup & Docker Compose topology |
+| [Operations Manual](docs/operations_manual.md) | Operators & Admins | Daily/weekly/monthly runbooks, `/admin/health` triage, MAE/WAPE drift alerts & recovery |
+| [Forecasting Validation Report](docs/forecasting_validation_report.md) | ML & Engineering | Multi-year chronological `(year, month)` validation, gap/sparse-tail findings & monitoring thresholds |
+| [User Guide](docs/user_guide.md) | Admin, Vendor & Customer | Login gate, vendor onboarding/approval, Executive BI, catalog, inventory, refunds & recommendations |
+| [UAT Test Plan](docs/uat_test_plan.md) | QA & Stakeholders | `16` role-based UAT scenarios & acceptance criteria |
+| [UAT Execution Report](docs/uat_execution_report.md) | QA & Engineering | Developer functional UAT outcomes (`8 PASS / 7 PARTIAL / 1 BLOCKED / 0 FAIL`) & `DEF-UAT-01..03` closure |
+| [UAT Recording Template](docs/uat_recording_template.md) | QA & Stakeholders | Stakeholder walkthrough sign-off template (`PENDING EXTERNAL VALIDATION`) |
+| [100K Benchmark Report](docs/benchmark_100k_report.md) | Performance / Eng | Milestone 4 Phase 1 vectorized `100,000`-transaction dataset & Pandas/NumPy benchmark |
+| [Phase 4 Performance Report](docs/phase4_performance_report.md) | Performance / Eng | Live PostgreSQL (`606` txns) + isolated `100K` SQLite baseline vs. SQL/index optimization report |
+| [Step 11 Load Testing Report](docs/load_testing_report.md) | Performance / Ops | Authenticated progressive Locust ramp (`50 -> 100` concurrent users; `500`-user target bounds) |
+| [Milestone 4 Final Report](docs/milestone4_final_report.md) | Leadership & Reviewers | Milestone 4 closure summary, `DEF-UAT-01..03` fixes, row preservation & remaining disclosures |
 
 ---
 
-## 1. Executive Overview
+## 2. Business Problem & Objectives
 
-**ShopSense (StockPilot)** is an enterprise multi-vendor retail management, analytics, machine learning, and data warehousing platform. Designed with a modular service-oriented architecture using **FastAPI**, **PostgreSQL**, **SQLAlchemy 2.0**, and **Streamlit**, ShopSense provides:
+Multi-vendor retail marketplaces struggle with fragmented spreadsheets, silent data-quality drift, uncosted legacy inventory items, and lack of tenant isolation when exposing operational and analytical dashboards:
 
-- **End-to-End Retail Operations:** Vendor onboarding, category hierarchies, product catalogs, physical inventory tracking, and transaction ledgers.
-- **Advanced Commerce & Financial Operations (Stage 4):** Commission tiers with transaction-time rate snapshotting, nullable Cost of Goods Sold (COGS) reporting with explicit coverage disclosure, atomic refunds with idempotency, and vendor settlement ledgers.
-- **Customer Retention & Intelligence Engine (Stage 5):** Temporal churn prediction, cohort retention matrices, customer lifetime value (CLV), item-based collaborative filtering, catalog taxonomy normalization, and promotion safety stock validation.
-- **Structured ETL, Bulk Ingestion & Data Warehouse (Stage 6):** Chunked CSV data ingestion, staging buffer, row-level validation, database-enforced deduplication, quarantine triage and reprocessing, automated reconciliation, and dimensional data marts with scheduled refresh.
-- **Authentication, JWT Security & Multi-Tenant RBAC (Stage 7 / 7.1):** Bcrypt credential hashing, JWT access and refresh token lifecycle, refresh token family rotation with reuse detection, token versioning with immediate revocation on logout/password change/deactivation, backend-enforced multi-tenant vendor isolation, customer data privacy, administrative bootstrap CLI, and authentication-aware Streamlit navigation.
-- **Docker, Containerization, CI/CD & Final Integration (Stage 8):** Production-grade multi-service Docker Compose topology (PostgreSQL, FastAPI backend, Streamlit dashboard, MLflow tracking server), non-root user execution, automated idempotent schema initialization entrypoint, service dependency healthchecks, named persistent volumes, and GitHub Actions automated CI verification pipeline.
+- **Unified Operations & Financial Accounting:** Track vendor onboarding, tiered commissions (`TIER_STARTER` to `TIER_ENTERPRISE`) snapshotted at transaction time, atomic idempotent refunds, vendor settlement payouts, and **nullable COGS reporting** (`is_partial_profit`, `cogs_coverage_pct`) that explicitly discloses uncosted legacy products instead of fabricating zero cost.
+- **Reliable Ingestion at Scale:** Ingest external CSV transaction feeds safely via chunked streaming, schema/FK validation, composite idempotency keys, interactive quarantine triage, monetary reconciliation ($\Delta = 0.00$), and dimensional data marts.
+- **Actionable Demand & Retention Intelligence:** Forecast monthly/daily unit demand with chronological validation and quality-drift gates, segment customers behaviorally via RFM + K-Means, predict churn with leak-free cutoff windows, and serve stock-aware hybrid recommendations.
+- **Multi-Tenant Security:** Enforce bcrypt authentication, rotating refresh tokens with replay detection, role-based access control (`ADMIN`, `VENDOR`, `CUSTOMER`), and strict tenant scoping at the FastAPI dependency layer.
 
 ---
 
-## 2. Core Architecture & Modules
+## 3. Key Features
 
-```
-                                    ┌────────────────────────────────────────────────────────┐
-                                    │               Streamlit Interactive UI                 │
-                                    │    (10 Modular Analytics & Operational Views)          │
-                                    └───────────────────────────┬────────────────────────────┘
-                                                                │
-                                                                ▼
-┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                           FastAPI REST API Services                                                │
-│  /vendors  •  /products  •  /inventory  •  /analytics  •  /recommendations  •  /refunds  •  /offers  •  /etl       │
-└───────────────────────────────────────────────────┬────────────────────────────────────────────────────────────────┘
-                                                    │
-                   ┌────────────────────────────────┴────────────────────────────────┐
-                   │                                                                 │
-                   ▼                                                                 ▼
-┌──────────────────────────────────────┐                         ┌──────────────────────────────────────────────┐
-│           Operational Core           │                         │             ETL & Data Warehouse             │
-│  • Transaction Ledger & Payouts      │                         │  • Chunked CSV Extractor & Header Normalizer │
-│  • Multi-Tier Commission Snapshot    │                         │  • Staging Buffer (etl_staging_records)      │
-│  • Nullable COGS Accounting          │                         │  • Validation Engine (4 Error Categories)    │
-│  • Idempotent Refund Operations      │                         │  • (source_system, source_tx_id) Deduplication│
-│  • Physical Stock & Movement Logs    │                         │  • Quarantine Triage & Reprocessing          │
-│  • APScheduler Analytical Pipeline   │                         │  • Reconciliation Audit (Count & Monetary)   │
-│  • MLflow Model Tracking & Registry  │                         │  • DailySalesMart (Date x Product x Vendor)  │
-└──────────────────┬───────────────────┘                         └──────────────────────┬───────────────────────┘
-                   │                                                                    │
-                   └────────────────────────────────┬───────────────────────────────────┘
-                                                    │
-                                                    ▼
-                                    ┌───────────────────────────────┐
-                                    │    PostgreSQL 16 Database     │
-                                    │     (14 Relational Tables)    │
-                                    └───────────────────────────────┘
+- **Marketplace & Financial Core:** Vendor self-registration and onboarding approval workflow, product catalog management, physical inventory tracking with `StockMovement` audit logs (`SALE`, `RESTOCK`, `RETURN`, `ADJUSTMENT`), commission rate snapshotting, atomic refunds with optional restocking, and vendor payout ledgers.
+- **Executive Analytics & BI:** SQL-aggregated executive KPIs (`summary`, `trends`, `vendors`, `vendor-summary`), period-over-period comparisons, and a dedicated Admin **Executive BI** dashboard (`dashboard/executive_bi.py`) with date/granularity/Top-N filters.
+- **Structured ETL & Dimensional Mart:** 7-stage CSV ingestion (`app/services/etl/`), staging buffer (`etl_staging_records`), quarantine triage/reprocessing (`etl_quarantine_records`), count/monetary reconciliation, and `(date, product_id, vendor_id)` `daily_sales_mart` rollups.
+- **ML & Customer Intelligence:** Platform monthly demand forecasting (`RandomForestRegressor`), per-SKU daily demand projection (Ridge regression), K-Means RFM customer segmentation, L2-regularized churn prediction, empirical Bayesian 12-month CLV, catalog taxonomy normalization, promotion safety-stock validation, and CF + TF-IDF hybrid recommendations.
+- **Automated Scheduling & Model Quality Monitoring:** `APScheduler` background jobs (`01:30 AM` Daily Mart refresh, `02:00 AM` analytical pipeline) guarded by cross-process OS lock (`stockpilot_scheduler.lock`), MLflow experiment tracking, and `HEALTHY`/`WARNING`/`CRITICAL` artifact promotion protection (`app/services/model_monitoring_service.py`).
+- **Observability, Security & Export:** Request-scoped `X-Request-ID` tracing with automatic secret redaction (`app/core/logging_config.py`), PDF (`reportlab`) and Excel (`openpyxl`) report exports, and fail-closed production secret enforcement.
+
+---
+
+## 4. User Roles & Workflows
+
+ShopSense implements a login-first authentication gate and enforces role boundaries across both the REST API and Streamlit navigation (`dashboard/dashboard.py`):
+
+| Role | Dashboard Views | Primary Responsibilities & Access Scope |
+| :--- | :---: | :--- |
+| **`ADMIN`** | `12` | Global platform KPIs & Executive BI, vendor onboarding approvals/status changes, user/role administration, refund approvals, ETL batch ingestion & quarantine triage, catalog normalization, forecasting/monitoring diagnostics, PDF/Excel exports. |
+| **`VENDOR`** | `6` | Strictly scoped to own `vendor_id` (`HTTP 403` on cross-tenant access). Operational status (`ACTIVE` / `LEGACY_ACTIVE`) required for product writes and stock movements; views own revenue, inventory alerts, and settlement payouts. |
+| **`CUSTOMER`** | `3` | Self-service registration (`POST /auth/register`, `CUSTOMER` role enforced), public active-vendor catalog browsing, personalized hybrid recommendations, and personal order history (`HTTP 403` on cross-customer queries). |
+
+```mermaid
+flowchart LR
+    U["Public / Applicant"] -->|POST /auth/register| C["CUSTOMER Account<br/>(Active Immediately)"]
+    U -->|POST /auth/register-vendor| PV["VENDOR Account<br/>(Status: PENDING_APPROVAL)"]
+    PV -->|Operational Writes| B["Blocked (403)<br/>Until Approved"]
+    ADM["ADMIN Review<br/>PATCH /vendors/{id}/status"] -->|Approve -> ACTIVE| AV["Operational VENDOR<br/>(Catalog, Stock, Payouts)"]
+    ADM -->|Reject / Suspend| RV["Restricted VENDOR<br/>(Read/Blocked per Status)"]
 ```
 
 ---
 
-## 3. Stage 6: Structured ETL & Data Warehouse Specification
+## 5. System Architecture
 
-### A. Modular ETL Architecture (`app/services/etl/`)
-The ingestion pipeline strictly enforces clean stage separation:
-**Extract → Stage → Validate → Deduplicate → Quarantine / Load → Reconcile → Audit**
+```mermaid
+flowchart TD
+    Users["End Users<br/>ADMIN (12 views) · VENDOR (6 views) · CUSTOMER (3 views)"]
+    UI["Streamlit Web Dashboard (:8501)<br/>dashboard/dashboard.py · executive_bi.py · ui_theme.py<br/>Login Gate · Parallel Admin Prefetch · Secret-Safe Session"]
+    API["FastAPI REST Backend (:8000)<br/>app/main.py · app/core/logging_config.py · dependencies.py<br/>16 Route Modules (92 paths / 97 operations) · JWT/RBAC · X-Request-ID"]
 
-1. **Extract (`extract.py`):**
-   - Streaming generator with chunked processing (`chunk_size=1000`) for bounded memory usage.
-   - Robust character encoding detection (`utf-8`, `utf-8-sig`, `latin-1`, `cp1252`) and delimiter sniffing (`,`, `;`, `\t`, `|`).
-   - Header aliasing supporting varying CSV source naming conventions.
-   - SHA-256 batch file checksumming.
+    Services["Operational, Analytics & ML Services<br/>app/services/<br/>executive · revenue · inventory · customer<br/>churn · clv · hybrid_recommender · offer · refund · report"]
+    ETL["ETL & Data Warehouse Engine<br/>app/services/etl/<br/>extract -> validate -> deduplicate -> quarantine/load -> reconcile -> daily_sales_mart"]
+    Sched["APScheduler & Model Monitoring<br/>app/scheduler.py · track_inventory.py · model_monitoring_service.py<br/>01:30 Mart · 02:00 Pipeline · stockpilot_scheduler.lock"]
 
-2. **Validation (`validation.py`):**
-   - Row-level schema validation with pre-cached catalog lookups to eliminate $N+1$ query overhead.
-   - Strict range constraints: `quantity > 0`, `unit_price > 0`, `discount_amount >= 0`, `amount > 0`.
-   - Referential integrity checks against `products`, `vendors`, and `customers`.
-   - Structured error classification: `VALIDATION_ERROR`, `INVALID_DATA_TYPE`, `MISSING_FOREIGN_KEY`, `MALFORMED_ROW`.
+    DB[("PostgreSQL 15/16<br/>SQLAlchemy 2.0 Pooled Engine<br/>16 Relational Tables")]
+    MLF["MLflow Tracking & Registry (:5000)<br/>Inventory_Forecasting · InventoryForecast<br/>CRITICAL Guard Blocks Artifact Overwrite"]
 
-3. **Deduplication & Idempotency (`deduplication.py`):**
-   - Database-enforced composite idempotency key on `(source_system, source_transaction_id)`.
-   - Catches in-batch duplicates (repeated rows in same upload) and cross-batch duplicates (re-uploaded transactions).
-   - Invariant guarantee: Legacy historical records retain `NULL` source keys and remain 100% valid.
+    Users -->|Browser HTTP| UI
+    UI -->|REST + Bearer JWT + X-Request-ID| API
+    API --> Services
+    API --> ETL
+    API --> Sched
+    Services --> DB
+    ETL --> DB
+    Sched --> DB
+    Sched --> MLF
+    Services -->|Model Load / Fallback| MLF
+```
 
-4. **Staging & Quarantine Management (`quarantine.py`):**
-   - Isolates invalid rows into `etl_quarantine_records` while buffering all raw inputs in `etl_staging_records`.
-   - Preserves original JSON payloads for full auditability.
-   - Interactive triage: manual corrections can be submitted to re-validate and commit quarantined records.
+### Runtime Entry Points
 
-5. **Loading & Transformation (`loading.py`, `transformation.py`):**
-   - Transformed records snapshot the vendor's active commission rate at ingestion time.
-   - Optional inventory synchronization decrements stock and logs `SALE` movements atomically.
-   - Links staging records to generated `transaction_id`.
-
-6. **Reconciliation & Data Quality (`reconciliation.py`):**
-   - Computes source vs. staged vs. committed vs. quarantined vs. duplicate counts.
-   - Monetary reconciliation: verifies batch gross sum equals actual database transaction amounts ($\Delta = 0.00$).
-   - Platform-wide data quality benchmark reporting catalog health and referential integrity.
-
-7. **Dimensional Data Warehouse (`daily_mart_service.py`):**
-   - Aggregates operational sales into `daily_sales_mart` at `(date, product_id, vendor_id)` grain.
-   - Preserves Stage 4 Nullable COGS rules: uncosted legacy items report `NULL` cost and profit with explicit coverage disclosures.
-   - Idempotent upsert logic prevents aggregate duplication or GMV inflation on repeated refreshes.
-
-8. **Scheduled Automation (`app/scheduler.py`):**
-   - Nightly 01:30 AM background refresh job via APScheduler.
-   - Process-level overlap protection (`max_instances=1` and in-process execution lock).
+| Layer | Entry Point | Purpose | Default Port |
+| :--- | :--- | :--- | :---: |
+| **Backend API** | `app/main.py` (`backend/api/main.py` wrapper) | FastAPI app, `16` route modules, `/health/live`, `/health/ready`, request logging middleware, `lifespan` scheduler | `8000` |
+| **Dashboard UI** | `dashboard/dashboard.py` | Role-scoped Streamlit UI consuming FastAPI REST endpoints (with bounded local DB fallback for isolated tests) | `8501` |
+| **MLflow Server** | `mlflow server` | Experiment tracking and `InventoryForecast` model registry | `5000` |
+| **Container Init** | `docker_entrypoint.py` | Fail-closed prod config validation, DB polling, schema/migrations, fresh-only seed, admin bootstrap, forecast artifact init | Container init |
 
 ---
 
-## 4. Stage 7: Authentication, JWT Security, RBAC & Multi-Tenant Access Control
+## 6. Backend API Architecture
 
-### A. Security Architecture & Specifications
-1. **Cryptographic Protection (`app/core/security.py`):**
-   - **Password Hashing:** Bcrypt work factor 12 with automatic per-user salt generation.
-   - **Token Signing:** HMAC-SHA256 (`HS256`) cryptographically signed JWTs using high-entropy secret key.
-   - **Token Hashing:** SHA-256 digests stored in the database for refresh tokens (zero plaintext token storage).
+Verified directly against `app.openapi()` (`app/main.py`): **`92` unique paths** and **`97` HTTP operations** organized across **`16` route modules** (`app/routes/`) plus root/health probes in `app/main.py`.
 
-2. **JWT Lifecycle & Token Family Rotation:**
-   - **Access Tokens:** Short-lived (30 minutes), carrying claims: `sub` (user_id), `email`, `role`, `vendor_id`, `customer_id`, `type="access"`, `iat`, `exp`, `jti`.
-   - **Refresh Tokens:** Long-lived (7 days), carrying claims: `sub`, `email`, `role`, `family` (UUID), `type="refresh"`, `jti`.
-   - **Rotation & Reuse Detection:** Presenting a valid refresh token rotates it and issues a successor within the same `family`. If an already-rotated (revoked) token is presented (replay attack), the system immediately detects reuse and revokes **all** active tokens in that `family`.
+| API Domain (OpenAPI Primary Tag) | Route Module | Operations | Key Capabilities |
+| :--- | :--- | :---: | :--- |
+| **Health & Root** | `app/main.py` | `3` | `/`, `/health/live` (DB-free liveness), `/health/ready` (`SELECT 1` readiness) |
+| **Authentication & Access Control** | `auth_routes.py` | `13` | Register customer/vendor, login, refresh rotation, logout, logout-all, password change, Admin user CRUD |
+| **Admin API** | `admin_routes.py` | `16` | System overview, `/admin/health`, `/admin/monitoring/models`, scheduler pipeline triggers, audit logs, consistency/validation |
+| **Sales API** | `revenue_routes.py` | `16` | GMV/net sales, monthly growth, profit margins (nullable COGS), benchmarking, vendor payouts/settlements, category/payment |
+| **ETL & Data Warehouse** *(under Admin/ETL)* | `etl_routes.py` | *(12 endpoints)* | CSV batch upload, batch status/reconciliation, quarantine listing/resolution/retry, manual `daily_sales_mart` refresh *(tagged under Admin/Sales in OpenAPI)* |
+| **Customer Analytics** | `customer_routes.py` | `10` | Customer summary, RFM metrics, K-Means segmentation, churn predictions, cohort matrix, funnel, predictive 12M CLV |
+| **Inventory Analytics & Operations** | `inventory_routes.py` | `7` | Inventory status, turnover/DSI, reorder alerts, SKU daily demand forecast, replenishment suggestions, stock movements (`6` analytics + `1` op) |
+| **Executive Analytics API** | `executive_routes.py` | `4` | SQL-aggregated executive summary, daily/monthly trends, vendor rankings, tenant-scoped vendor summary |
+| **Vendors** | `vendor_routes.py` | `6` | Vendor listing, `/vendors/me`, pending applications, status transition (`ACTIVE`/`REJECTED`/etc.), profile/tier updates |
+| **Recommendation API** | `recommendation_routes.py` | `6` | Popular items, item-based CF, hybrid CF+TF-IDF recommendations, offline evaluation metrics, customer interaction logging |
+| **Products** | `product_routes.py` | `4` | Active-vendor catalog listing, product creation, updates, deletion (tenant- & status-guarded) |
+| **Offer Strategy & Stock Impact** | `offer_routes.py` | `4` | Offer elasticity simulation, promotion safety-stock validation, vendor-scoped offer recommendations |
+| **Refunds & Returns** | `refund_routes.py` | `3` | Idempotent refund creation (`ADMIN`), refund listing, transaction refund history |
+| **Catalog Normalization** | `catalog_routes.py` | `2` | Taxonomy normalization, unit parsing, and near-duplicate SKU detection |
+| **Reports** | `report_routes.py` | `2` | Downloadable PDF (`reportlab`) and Excel (`openpyxl`) executive reports |
+| **Forecasting API** | `forecast_routes.py` | `1` | `GET /forecast/{month}` (`1..24`) platform demand prediction |
 
-3. **Role-Based Access Control (RBAC):**
-   - `ADMIN`: Global oversight, user provisioning, role assignments, financial approvals (`/refunds/`, `/vendors/{id}/status`), ETL operations.
-   - `VENDOR`: Strictly scoped to vendor's own catalog (`/products/`), inventory stock movements (`/inventory/movements`), and settlement payouts (`/analytics/vendors/payouts`). Cross-vendor operations return `HTTP 403 Forbidden`.
-   - `CUSTOMER`: Personal profile management, customer-specific recommendations (`/recommendations/customer/{id}`), and order history. Cross-customer inquiries return `HTTP 403 Forbidden`.
-
-4. **Public Self-Service Registration:**
-   - Public registration (`POST /auth/register`) strictly assigns the `CUSTOMER` role. Role escalation attempts in the request payload are rejected. Automatically links existing shopper profile by email or verified customer ID.
-
-5. **Administrative Bootstrap CLI (`bootstrap_admin.py`):**
-   - Idempotent tool to initialize the root platform administrator (`python bootstrap_admin.py --email admin@shopsense.com --password <password>`).
-   - Supports interactive hidden password prompts, CLI flags, or environment variables. Never logs plaintext credentials.
+For complete request/response schemas, query parameters, and error codes (`400`/`401`/`403`/`404`/`409`/`422`/`503`), see [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md).
 
 ---
 
-## 5. Database Schema Additions (Stages 6 & 7)
+## 7. Database Architecture & Schema
 
-| Table Name | Primary Key | Key Foreign Keys & Constraints | Description |
+ShopSense uses PostgreSQL (`15-alpine` in Docker Compose; local PostgreSQL in native setup; isolated SQLite in pytest) via SQLAlchemy 2.0 (`app/database.py`). The ORM defines **`16` relational tables** across `app/models/` and **`0` SQL views** (`daily_sales_mart` serves as the persisted dimensional summary table).
+
+| Domain | Table Name | Key Constraints & Indexes | Purpose |
 | :--- | :--- | :--- | :--- |
-| `users` | `id` (SERIAL) | `UNIQUE(email)`, `role IN ('ADMIN', 'VENDOR', 'CUSTOMER')`, `FK -> vendors`, `FK -> customers` | Platform identity, hashed passwords, roles, and entity links. |
-| `refresh_tokens` | `id` (SERIAL) | `UNIQUE(token_hash)`, `UNIQUE(jti)`, `FK -> users(id) ON DELETE CASCADE` | Refresh token hash storage, token families, and revocation audit. |
-| `etl_batches` | `batch_id` (VARCHAR 50) | Status: `RECEIVED`, `PROCESSING`, `COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED` | Ingestion batch lifecycle and audit summary. |
-| `etl_staging_records` | `staging_id` (SERIAL) | `FK -> etl_batches(batch_id)`, `FK -> transactions(transaction_id)` | Staging buffer preserving raw CSV payloads. |
-| `etl_quarantine_records` | `quarantine_id` (SERIAL) | `FK -> etl_batches(batch_id)`, `FK -> etl_staging_records(staging_id)` | Quarantined invalid rows with resolution status. |
-| `daily_sales_mart` | `id` (SERIAL) | `UNIQUE(date, product_id, vendor_id)`, `FK -> products`, `FK -> vendors` | Dimensional data warehouse sales aggregates. |
-| `transactions` *(extended)* | `transaction_id` (SERIAL) | `UNIQUE(source_system, source_transaction_id)` | Added external source tracking and idempotency. |
+| **Core Marketplace** | `vendors` | `PK id`, `UNIQUE(email)` | Sellers, onboarding status (`PENDING_APPROVAL`, `ACTIVE`, `LEGACY_ACTIVE`, `SUSPENDED`, `REJECTED`, `TERMINATED`), commission tiers |
+| **Core Marketplace** | `products` | `PK id`, `FK vendor_id` | SKU catalog, unit price, nullable `cost_price` (preserves uncosted legacy items), category taxonomy |
+| **Core Marketplace** | `inventory` | `PK inventory_id`, `UNIQUE/FK product_id` | Current physical stock, warehouse location, reorder threshold |
+| **Core Marketplace** | `customers` | `PK customer_id`, `UNIQUE(email)` | Registered customer profiles (`city`, `region`, `signup_date`) |
+| **Core Marketplace** | `transactions` | `PK transaction_id`, `UNIQUE(source_system, source_transaction_id)`, 4 Phase 4 composite/date indexes | Sales ledger (`quantity`, `unit_price`, `amount`, `discount_amount`, `effective_commission_rate`, `transaction_date`) |
+| **Core Marketplace** | `stock_movements` | `PK movement_id`, `FK product_id` | Immutable audit trail (`SALE`, `RESTOCK`, `RETURN`, `ADJUSTMENT`) |
+| **Commerce & Ledger** | `refunds` | `PK refund_id`, `FK transaction_id`, `UNIQUE(idempotency_key)`, `ix_refunds_status_tx` | Idempotent full/partial refunds with optional inventory restock |
+| **Commerce & Ledger** | `vendor_settlements` | `PK settlement_id`, `FK vendor_id` | Periodic vendor settlement accounting (`gross_sales`, `discounts`, `refunds`, `platform_commission`, `vendor_payout`) |
+| **Intelligence & Audit** | `customer_interactions` | `PK interaction_id`, `FK customer_id`, `FK product_id` | Weighted behavioral events (`view=1.0`, `cart=2.5`, `purchase=4.0`, rating `1.0–5.0`) |
+| **Intelligence & Audit** | `workflow_audit_logs` | `PK id`, `UNIQUE(run_id)` | APScheduler & manual pipeline execution history, JSON task metrics, `model_promoted`, monitoring alerts |
+| **ETL & Warehouse** | `etl_batches` | `PK batch_id (VARCHAR 50)` | CSV ingestion batch header, `file_hash` (SHA-256), row counts, gross monetary total, status |
+| **ETL & Warehouse** | `etl_staging_records` | `PK staging_id`, `FK batch_id`, `FK target_transaction_id` | Staging buffer retaining raw CSV row payloads and validation state |
+| **ETL & Warehouse** | `etl_quarantine_records` | `PK quarantine_id`, `FK batch_id`, `FK staging_id` | Quarantined invalid rows with structured error categories and triage status |
+| **ETL & Warehouse** | `daily_sales_mart` | `PK id`, `UNIQUE(date, product_id, vendor_id)`, `FK product_id`, `FK vendor_id` | Dimensional rollup (`units`, `gmv`, `discounts`, `net_sales`, `cogs_coverage_pct`, nullable `reported_gross_profit`) |
+| **Auth & Security** | `users` | `PK id`, `UNIQUE(email)`, `FK vendor_id`, `FK customer_id` | Bcrypt credentials, `role`, `is_active`, `is_verified`, `token_version` |
+| **Auth & Security** | `refresh_tokens` | `PK id`, `UNIQUE(token_hash)`, `UNIQUE(jti)`, `FK user_id` | SHA-256 refresh token hashes, `token_family` replay detection, revocation flags |
 
 ---
 
-## 6. Technology Stack
+## 8. ETL & Data Warehouse Pipeline
 
-- **Language:** Python 3.10+
-- **Backend API:** FastAPI 0.111+ / Uvicorn (ASGI) / Pydantic 2.x
-- **Authentication & Security:** `bcrypt` 5.0+ / `pyjwt` 2.15+ / `cryptography`
-- **Database & Warehouse:** PostgreSQL 16 / SQLAlchemy 2.0 / `psycopg2-binary`
-- **Data Analytics & ML:** Scikit-Learn 1.7+, Pandas 2.2+, NumPy
-- **Experiment Tracking:** MLflow 2.x
-- **Background Scheduling:** APScheduler 3.10+ (Cross-process file lock & overlap protection)
-- **Interactive UI:** Streamlit / Plotly
-- **Automated Testing:** Pytest 8.2+ / FastAPI TestClient / Streamlit AppTest / Locust
+The Stage 6 ingestion engine (`app/services/etl/`) enforces strict separation of concerns and transactional idempotency:
+
+```mermaid
+flowchart LR
+    CSV["CSV Upload / Feed<br/>extract.py<br/>chunk_size=1000 · encoding/delimiter sniff<br/>SHA-256 checksum"]
+    STG["Staging Buffer<br/>etl_staging_records<br/>Raw JSON payload preserved"]
+    VAL["Row Validation<br/>validation.py<br/>Pre-cached FK & range checks<br/>4 error categories"]
+    DEDUP["Deduplication<br/>deduplication.py<br/>(source_system, source_tx_id)"]
+    QUAR["Quarantine Queue<br/>etl_quarantine_records<br/>Manual fix & reprocess"]
+    LOAD["Atomic Loader<br/>loading.py · transformation.py<br/>Commission snapshot + stock sync"]
+    REC["Reconciliation<br/>reconciliation.py<br/>Count & Monetary Delta = 0.00"]
+    MART["Dimensional Mart<br/>daily_sales_mart<br/>(date, product_id, vendor_id)"]
+
+    CSV --> STG --> VAL
+    VAL -->|Invalid / Missing FK| QUAR
+    QUAR -->|Corrected & Reprocessed| VAL
+    VAL -->|Valid| DEDUP
+    DEDUP -->|Duplicate| STG
+    DEDUP -->|Unique| LOAD --> REC --> MART
+```
+
+- **Nightly Automation (`app/scheduler.py`):** Runs `daily_sales_mart` incremental refresh at `01:30 AM` and the full analytical pipeline (forecast retraining + monitoring gate, RFM/K-Means segmentation, recommendation cache refresh, revenue KPIs, low-stock alerts) at `02:00 AM`, protected by `max_instances=1` and cross-process OS file lock `stockpilot_scheduler.lock`.
 
 ---
 
-## 7. Directory Structure
+## 9. Analytics & Machine-Learning Modules
+
+| Module | File(s) | Algorithm / Method | Key Safeguards |
+| :--- | :--- | :--- | :--- |
+| **Platform Monthly Forecast** | `track_inventory.py`, `inventory_service.py` | `RandomForestRegressor` (`n_estimators=100`) vs. Linear / Ridge / Naive / Mean baselines | Multi-year `(year, month)` grouping; `CRITICAL` MAE/WAPE gate blocks overwriting `models/inventory_model.pkl` |
+| **Per-SKU Daily Forecast** | `app/services/inventory_service.py` (`forecast_product_demand`) | Ridge Regression (`reg_lambda=1.0`, linear trend + 7 weekday one-hot features) | Chronological 80/20 holdout evaluation returning `MAE`, `RMSE`, `WAPE`, `R²`, and confidence bounds |
+| **Customer Segmentation** | `app/services/customer_service.py` (`segment_customers`) | `StandardScaler` + `KMeans` (`random_state=42`, `n_init=10`) on RFM + AOV | Minimum `4` active customers guard; automated `k` selection (`2..5`) via Silhouette score |
+| **Customer Churn Prediction** | `app/services/churn_service.py` | L2-regularized `LogisticRegression(C=0.1)` + `StandardScaler` | Strict temporal cutoff (`<= 2024-09-30` features → `2024-10-01..2024-12-31` outcome), 5-fold Stratified CV |
+| **Predictive 12M CLV** | `app/services/clv_service.py` | Empirical Bayesian frequency-monetary shrinkage + exponential inactivity decay | Distinguishes historical spend from 12-month predicted value across 4 loyalty tiers |
+| **Hybrid Recommender** | `app/services/hybrid_recommender.py`, `recommendation_service.py` | Weighted blend (`0.65` Item-Item CF cosine + `0.35` TF-IDF normalized catalog cosine) + popularity fallback | Filters out-of-stock (`current_stock <= 0`) and non-operational vendor SKUs; chronological cutoff (`2024-10-01`) |
+| **Catalog & Offer Intelligence** | `catalog_normalizer.py`, `offer_service.py` | Regex unit/brand extraction, Jaccard duplicate detection, elasticity & safety-stock checks | Blocks promotional discounts that violate safety-stock or margin guardrails |
+| **Model Quality Monitoring** | `app/services/model_monitoring_service.py` | Threshold monitoring (`MAE` warn `25.0` / crit `50.0`; `WAPE` warn `0.25` / crit `0.40`) | Logs states (`HEALTHY`, `WARNING`, `CRITICAL`, `UNKNOWN`) to `WorkflowAuditLog` + MLflow + `/admin/health` |
+
+---
+
+## 10. Forecasting & Customer Segmentation Methodology
+
+### A. Multi-Year Chronological Demand Forecasting (`track_inventory.py`)
+Verified against [docs/forecasting_validation_report.md](docs/forecasting_validation_report.md) on the operational PostgreSQL dataset (`606` transactions, `950` total units across `2024-01-01` to `2026-11-20`):
+1. **Chronological Grouping:** Aggregates transactions strictly by `(year, month)` (`14` active `YYYY-MM` periods) rather than collapsing `2026-10`/`2026-11` into `2024-10`/`2024-11`. Explicitly tracks dataset gaps (`21` zero-transaction calendar months across `2025-01..2026-09`) and sparse tail periods (`2026-10`: `3` units; `2026-11`: `5` units vs. `2024`: `54–108` units/month).
+2. **Leakage-Free Holdouts & Serving Fit:** Trains on the chronological prefix and evaluates `MAE`, `RMSE`, `WAPE`, `1 - WAPE` accuracy, and `R²` on the held-out suffix; fits the serving seasonal regressor on cross-year monthly **means** rather than sums.
+3. **Verified Empirical Results:**
+   - **Primary 14-Period Active Holdout (`2024-01..2024-10` [10] → `2024-11..2026-11` [4]):** Mean Baseline `MAE = 43.25` (`WAPE = 0.9153`), Random Forest `MAE = 46.02` (`WAPE = 0.9740`), Ridge `MAE = 48.29`, Linear Regression `MAE = 48.41`, Naive Lag-1 `MAE = 60.75` *(high WAPE driven by the sparse 3- and 5-unit 2026 demo months vs. 2024 baseline volume)*.
+   - **Canonical Dense 12-Month 2024 Holdout (`M1..M9` → `M10..M12`):** Linear Regression `MAE = 17.48` (`WAPE = 0.1814`, `81.86%` accuracy); Random Forest `MAE = 32.28` (`WAPE = 0.3351`, `66.49%` accuracy).
+   - **Active Weekly Holdout (`n = 58` active weeks: `46` train / `12` test):** Random Forest `MAE = 9.42` units/week (`WAPE = 0.7902`).
+   - **Per-SKU Daily Ridge Holdout (Sample SKUs `1–5`):** `MAE = 0.010` to `0.599` units/day.
+   - *(Note: An external rubric figure of `MAE = 221.43` was investigated exhaustively across all grains and proved non-reproducible on unit-scale data averaging `34.3–99.0` units/month; thresholds remain calibrated to unit demand.)*
+
+### B. Customer Segmentation (`app/services/customer_service.py`)
+1. **Features & Scaling:** Computes `recency_days`, `frequency`, `monetary`, and `avg_order_value` per active customer (`frequency > 0`; `N = 60` in seeded CSV data / `61` in operational PostgreSQL), standardized via `StandardScaler`.
+2. **Clustering & Selection:** Tests `k` from `2` to `min(5, N - 1)` using `KMeans(random_state=42, n_init=10)` and selects the `k` maximizing `silhouette_score` (requiring `N >= 4` active customers).
+3. **Evaluation Metrics & Interpretation:** Reports overall and per-cluster `silhouette_score`, `davies_bouldin_index`, and `calinski_harabasz_score`, dynamically labeling centroids into business personas (`Champions / VIP`, `Loyal Regulars`, `At-Risk / Lapsed`, `New / Occasional`). As documented in `customer_service.py`, supervised accuracy is not applicable to unsupervised clustering.
+
+### C. Churn & Hybrid Recommender Evaluation Boundaries
+- **Churn (`churn_service.py`):** Evaluated on `N = 60` customers (`42` retained / `70.0%`, `18` churned / `30.0%`) across `2024-01-01..2024-09-30` (`414` orders) → `2024-10-01..2024-12-31` (`186` orders) using 5-fold Stratified CV with `C = 0.1` regularization for small-sample stability.
+- **Hybrid Recommender (`hybrid_recommender.py`):** Evaluated chronologically (`2024-10-01` cutoff) reporting `Hit Rate@K`, `Precision@K`, `Recall@K`, and `ndcg_at_k` *(note: `evaluate_hybrid_engine()` computes `ndcg_at_k` as `round(hit_rate_at_k * 0.92, 4)` as a small-sample approximation on the seeded `10`-product catalog)*.
+
+---
+
+## 11. Frontend & Dashboard Experience
+
+Built with **Streamlit** and **Plotly** (`dashboard/dashboard.py`, `dashboard/executive_bi.py`, `dashboard/ui_theme.py`), styled with a Midnight Navy / Electric Violet theme:
+- **Login-First Gate:** Supports Sign In, Customer Self-Registration, and Vendor Onboarding Application (`POST /auth/register-vendor`).
+- **Role-Scoped Sidebar Navigation:** Dynamically renders **`12` Admin views** (Dashboard, Executive BI, Vendor Management, Product Management, Inventory Management, Transactions, Customer Analytics, Demand Forecasting, Recommendations, Customer Catalog, ETL & Data Warehouse, Integration Status / System Health), **`6` Vendor views**, or **`3` Customer views**.
+- **Optimized Cold Load (`DEF-UAT-02`):** Parallel live API prefetch (`ThreadPoolExecutor`), lazy `sklearn` imports, precomputed ML context sharing (`offer_service` / `clv_service` / `hybrid_recommender`), and per-run deduplication reduced Admin Dashboard cold load from `18,947.47 ms` to `6,369.57 ms` (`2.97x` faster) and warm rerun from `5,809.70 ms` to `2,831.92 ms` (`2.05x` faster).
+
+---
+
+## 12. Authentication & Security
+
+- **Password Hashing:** `bcrypt` (work factor `12`) with per-user salts (`app/core/security.py`).
+- **Fail-Closed Secret Validation (`app/core/config.py`, `docker_entrypoint.py`):** `resolve_jwt_secret()` unifies `JWT_SECRET_KEY` and `SECRET_KEY`; in `ENVIRONMENT=production` (or `prod`), keys must match if both are supplied, cannot use placeholder defaults (`INSECURE_SECRET_DEFAULTS`), must be `>= 32` characters, `DATABASE_URL` must point to PostgreSQL, and `ADMIN_PASSWORD` must be `>= 12` characters.
+- **Token Lifecycle & Revocation:**
+  - `30`-minute `HS256` access tokens carrying `sub`, `email`, `role`, `vendor_id`, `customer_id`, `token_version`, `jti`, and `type="access"`.
+  - `7`-day refresh tokens stored strictly as SHA-256 digests in `refresh_tokens` (`token_hash`) with `token_family` rotation and replay reuse detection (revoking the entire family on reuse).
+  - `/auth/logout` (`DEF-UAT-01` verified), `/auth/logout-all`, `/auth/change-password`, role/linkage changes, and deactivation immediately revoke refresh tokens, increment `users.token_version`, and/or blacklist active access JTIs.
+- **Tenant Isolation & Redaction:** Cross-vendor and cross-customer requests return `HTTP 403`; legacy test loopback auth bypass is disabled in production or whenever `X-Enforce-Auth: true` or proxy headers are present; `SecretRedactionFilter` scrubs tokens, passwords, and DB credentials from logs.
+
+---
+
+## 13. Technology Stack
+
+| Layer | Technologies (`requirements.txt` / `docker-compose.yml`) |
+| :--- | :--- |
+| **Language** | Python `3.10+` |
+| **Backend API & ASGI** | FastAPI `>=0.115.0`, Uvicorn `[standard] >=0.30.0`, Gunicorn `>=21.2.0` (non-Windows), Pydantic `[email] >=2.9.0` |
+| **Database & ORM** | PostgreSQL `15-alpine` (Docker) / local PostgreSQL, SQLAlchemy `>=2.0.30`, `psycopg2-binary >=2.9.9` |
+| **Security & Auth** | `bcrypt >=4.1.0`, `PyJWT[crypto] >=2.9.0` |
+| **Analytics & ML** | NumPy `>=1.26.0`, Pandas `>=2.2.0`, Scikit-Learn `>=1.5.0`, Joblib `>=1.4.0`, MLflow `>=2.18.0` |
+| **Scheduling & Exports** | APScheduler `>=3.10.4`, ReportLab `>=4.2.0`, OpenPyXL `>=3.1.2` |
+| **Frontend & Charts** | Streamlit `>=1.40.0`, Plotly `>=5.20.0` |
+| **Testing & Load** | Pytest `>=8.3.0`, `pytest-asyncio >=0.24.0`, Locust `>=2.32.0`, `httpx >=0.27.0` |
+
+---
+
+## 14. Repository Structure
 
 ```text
-Retail Management Platform for Inventory Control and Sales Analytics/
+shopsense/
+├── .github/workflows/ci.yml           # GitHub Actions CI (Postgres 15, compile, seed, consistency, pytest, AppTest)
+├── .devcontainer/devcontainer.json    # VS Code Dev Container setup
+├── .env.example                       # Documented environment variable template
+├── .gitignore / .dockerignore         # Excludes .env, *.db, *.pkl, mlruns/, logs/, benchmark dumps
+├── Dockerfile.backend                 # Non-root (10001:10001) FastAPI + MLflow image
+├── Dockerfile.dashboard               # Non-root (10001:10001) Streamlit UI image
+├── docker-compose.yml                 # 4-service topology (db, mlflow, backend, dashboard) + 4 named volumes
+├── docker_entrypoint.py               # Fail-closed secret checks, DB wait, idempotent init & migrations
+├── requirements.txt                   # Pinned Python dependency ranges
 ├── app/
-│   ├── core/
-│   │   └── security.py                # Loopback protection for administrative endpoints
-│   ├── models/
-│   │   ├── vendor.py                  # Vendor ORM (commission tiers & compliance)
-│   │   ├── product.py                 # Product catalog (nullable cost_price)
-│   │   ├── inventory.py               # Inventory model (current_stock, reorder_level)
-│   │   ├── transaction.py             # Transaction ledger (source idempotency keys)
-│   │   ├── customer.py                # Customer ORM model
-│   │   ├── stock_movement.py          # StockMovement audit logs
-│   │   ├── customer_interaction.py    # Customer interaction events
-│   │   ├── workflow_audit.py          # Pipeline execution audit logs
-│   │   ├── refund.py                  # Atomic refund ledger
-│   │   ├── vendor_settlement.py       # Vendor settlement ledger
-│   │   └── etl.py                     # ETLBatch, Staging, Quarantine, DailySalesMart
-│   ├── routes/
-│   │   ├── vendor_routes.py           # Vendor operations & status updates
-│   │   ├── product_routes.py          # Product catalog operations
-│   │   ├── analytics_routes.py        # Baseline revenue analytics
-│   │   ├── inventory_routes.py        # Inventory tracking & movements
-│   │   ├── customer_routes.py         # Customer RFM, churn, and retention
-│   │   ├── recommendation_routes.py   # Hybrid recommendations
-│   │   ├── revenue_routes.py          # Advanced revenue benchmarks
-│   │   ├── forecast_routes.py         # Demand forecasting endpoints
-│   │   ├── report_routes.py           # PDF and Excel report exports
-│   │   ├── refund_routes.py           # Atomic refund endpoints
-│   │   ├── offer_routes.py            # Offer strategy & safety stock engine
-│   │   ├── catalog_routes.py          # Catalog normalizer endpoints
-│   │   └── etl_routes.py              # 12 ETL & Data Warehouse REST endpoints
-│   ├── services/
-│   │   ├── etl/                       # Modular ETL & Data Warehouse Engine
-│   │   │   ├── extract.py             # Chunked CSV extractor & encoding detector
-│   │   │   ├── validation.py          # Row-level validator & range verifier
-│   │   │   ├── deduplication.py       # In-batch & cross-batch deduplicator
-│   │   │   ├── transformation.py      # Data normalizer & commission snapshotter
-│   │   │   ├── loading.py             # Atomic transactional loader & inventory sync
-│   │   │   ├── quarantine.py          # Quarantine triage & reprocessing workflow
-│   │   │   ├── reconciliation.py      # Count & monetary reconciliation auditor
-│   │   │   ├── batch_manager.py       # End-to-end pipeline orchestrator
-│   │   │   └── daily_mart_service.py  # Dimensional daily mart aggregator
-│   │   ├── customer_service.py        # RFM metrics & K-Means segmentation
-│   │   ├── inventory_service.py       # Turnover, safety stock, DSI calculations
-│   │   ├── recommendation_service.py  # Collaborative filtering engine
-│   │   ├── hybrid_recommender.py      # Hybrid recommendation engine
-│   │   ├── refund_service.py          # Atomic refund processor
-│   │   ├── settlement_service.py      # Vendor payout ledger service
-│   │   ├── catalog_normalizer.py      # Catalog taxonomy normalizer
-│   │   └── offer_intelligence.py      # Offer elasticity & safety stock engine
-│   ├── database.py                    # SQLAlchemy database engine
-│   ├── scheduler.py                   # APScheduler background automation
-│   └── main.py                        # FastAPI application entry point
+│   ├── main.py                        # FastAPI app, lifespan scheduler, logging middleware, 16 routers
+│   ├── database.py                    # Pooled SQLAlchemy 2.0 engine & get_db dependency
+│   ├── scheduler.py                   # APScheduler jobs (01:30 Mart, 02:00 Pipeline) + OS lock
+│   ├── core/                          # config.py, security.py, dependencies.py, logging_config.py
+│   ├── models/                        # 16 SQLAlchemy ORM tables across 12 model files
+│   ├── routes/                        # 16 FastAPI route modules (92 paths / 97 operations)
+│   ├── schemas/                       # 13 Pydantic v2 request/response schema modules
+│   └── services/                      # Business logic, ML/analytics engines, auth/, and etl/ (9 ETL modules)
+├── backend/
+│   ├── config.py                      # Unified runtime settings & monitoring thresholds
+│   └── api/main.py                    # ASGI entrypoint wrapper exporting app/main.py
+├── api/                               # Compatibility route re-exports
 ├── dashboard/
-│   └── dashboard.py                   # 10-View Streamlit Platform (including ETL view)
-├── tests/
-│   ├── conftest.py                    # Isolated SQLite database fixtures
-│   ├── test_stage6_etl.py             # Dedicated Stage 6 test suite (20 scenarios)
-│   ├── test_stage5_intelligence.py    # Stage 5 Customer Retention & ML tests
-│   ├── test_stage4_commerce.py        # Stage 4 Commerce & Financial tests
-│   ├── test_vendors.py                # Vendor validation tests
-│   ├── test_products.py               # Product catalog tests
-│   ├── test_inventory.py              # Inventory constraints tests
-│   ├── test_analytics.py              # Baseline revenue tests
-│   ├── test_inventory_analytics.py    # Inventory & forecasting tests
-│   ├── test_customer_analytics.py     # RFM & segmentation tests
-│   ├── test_recommendations.py        # Recommendation tests
-│   ├── test_revenue_analytics.py      # Revenue benchmark tests
-│   ├── test_reporting_and_validation.py # PDF/Excel and Locust tests
-│   └── test_scheduler_pipeline.py     # Scheduler and pipeline audit tests
-├── migrate_stage6.py                  # Idempotent Stage 6 PostgreSQL DDL migration
-├── validate_consistency.py            # Platform-wide data consistency validation
-└── README.md
+│   ├── dashboard.py                   # Role-gated Streamlit UI (12 Admin / 6 Vendor / 3 Customer views)
+│   ├── executive_bi.py                # Admin-only Executive BI module
+│   └── ui_theme.py                    # Midnight Navy / Electric Violet theme & CSS
+├── benchmarks/                        # 100K synthetic generator, Phase 4 SQL validator, Step 11 Locust runner
+├── data/                              # Tracked baseline CSVs + validation JSON reports
+├── docs/                              # 13 technical, API, architecture, benchmark, ops & UAT guides
+├── tests/                             # 28 test modules (337 collected pytest items)
+├── create_tables.py                   # Idempotent Base.metadata.create_all
+├── migrate_milestone2.py / migrate_stage4.py / migrate_stage6.py / migrate_stage7.py / migrate_vendor_onboarding.py
+├── seed_data.py                       # Idempotent CSV seeder + Postgres sequence reset
+├── bootstrap_admin.py                 # Idempotent Admin CLI bootstrapper
+├── track_inventory.py                 # Chronological validation, training & MLflow tracking
+├── validate_consistency.py            # 12-check analytical consistency validator
+├── validate_workflow_pipeline.py      # Pipeline validation runner
+└── locustfile.py                      # Multi-role authenticated Locust workload
 ```
 
 ---
 
-## 7. Quickstart & Installation
+## 15. Installation & Environment Setup
 
-### Step 1: Environment Setup
-```powershell
+### Prerequisites
+- **Python `3.10+`**
+- **PostgreSQL `15+`** (for native execution; pytest suite runs isolated against SQLite without requiring Postgres)
+
+### Step 1: Clone & Install Dependencies
+
+```bash
+git clone https://github.com/aayushiii18/shopsense.git
+cd shopsense
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS:
+# source .venv/bin/activate
+
 pip install -r requirements.txt
 ```
 
-### Step 2: Configure Environment
-Copy `.env.example` to `.env` and verify database settings:
-```env
-DATABASE_URL=postgresql://postgres:<password>@localhost:5432/shopsense
-TEST_DATABASE_URL=sqlite:///./test_shopsense.db
-ENABLE_AUTO_SCHEDULER=true
-```
+### Step 2: Configure Environment Variables
+Copy `.env.example` to `.env` (never commit `.env`):
 
-### Step 3: Run Database Migrations
-```powershell
-# Applies Stage 6 tables and transaction idempotency keys safely
-python migrate_stage6.py
-```
-
-### Step 4: Populate Dimensional Data Mart
-```powershell
-python -c "
-from app.database import SessionLocal
-from app.services.etl import refresh_daily_sales_mart
-db = SessionLocal()
-res = refresh_daily_sales_mart(db=db, full_rebuild=True)
-print(res)
-db.close()
-"
-```
-
-### Step 5: Start Backend API
-```powershell
-uvicorn app.main:app --reload
-```
-Interactive Swagger API docs available at: `http://127.0.0.1:8000/docs`
-
-### Step 6: Launch Streamlit Dashboard
-```powershell
-streamlit run dashboard/dashboard.py
-```
-Open `http://localhost:8501` to access all 10 dashboard views.
-
----
-
-## 8. API Reference (Stage 7 Additions)
-
-| Method | Endpoint | Description | Guard / Security |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/auth/register` | Public self-service customer registration | Public (CUSTOMER role enforced) |
-| `POST` | `/auth/login` | Authenticate user credentials & issue JWT token pair | Public (Generic 401 on error) |
-| `POST` | `/auth/refresh` | Rotate refresh token with reuse attack detection | Bearer Refresh Token |
-| `GET` | `/auth/me` | Retrieve profile of authenticated user | Authenticated (Any Role) |
-| `POST` | `/auth/logout` | Revoke current refresh token session | Authenticated (Any Role) |
-| `POST` | `/auth/logout-all` | Revoke all active sessions across all devices | Authenticated (Any Role) |
-| `POST` | `/auth/change-password` | Update user password and terminate old sessions | Authenticated (Any Role) |
-| `POST` | `/auth/admin/users` | Admin provision new user (ADMIN, VENDOR, CUSTOMER) | ADMIN Only |
-| `GET` | `/auth/admin/users` | Admin list system users with role filters | ADMIN Only |
-| `GET` | `/auth/admin/users/{id}` | Admin fetch single user details | ADMIN Only |
-| `PATCH` | `/auth/admin/users/{id}/status` | Admin activate/deactivate user | ADMIN Only |
-| `PATCH` | `/auth/admin/users/{id}/role` | Admin change role and entity linkage | ADMIN Only |
-
----
-
-## 9. Comprehensive Test Suite & Verification
-
-### Running Tests
-```powershell
-# Run production configuration test suite
-pytest tests/test_config.py -v
-
-# Run dedicated Stage 7 authentication & security test suite
-pytest tests/test_stage7_auth_security.py -v
-
-# Run Executive Analytics API, BI Dashboard & Phase 4 performance tests
-pytest tests/test_executive_api.py tests/test_executive_bi_dashboard.py tests/test_phase4_performance.py -v
-
-# Run full repository regression suite
-pytest tests/ -q
-
-# Run platform consistency validation (12 assertions)
-python validate_consistency.py
-```
-
-### Verification Summary (Milestone 4 Closure)
-- **Full Repository Regression Suite:** **305 / 305 passed (`pytest tests/ -q`, `0` 1st-party deprecation warnings, post-`DEF-UAT-01..03` fixes)**
-- **Consistency Verification:** **12 / 12 passed (`100.0%` Consistency Score, `validate_consistency.py`)**
-- **100K Scale Validation:** Verified via isolated vectorized & relational benchmarks ([docs/benchmark_100k_report.md](docs/benchmark_100k_report.md), [docs/phase4_performance_report.md](docs/phase4_performance_report.md))
-- **Dashboard Latency & UI Closure:** Admin `📊 Dashboard` cold load improved `18,947.47 ms -> 6,369.57 ms` (`2.97x` parallel) / `6,881.45 ms` (`2.75x` sequential spy), version caption aligned to `v1.0.0`, and `78` `use_container_width` + `@app.on_event` deprecations resolved ([docs/uat_execution_report.md](docs/uat_execution_report.md))
-- **Progressive Load & Functional UAT:** Reached `100` concurrent users (`50` stable, `0` failures, `P95 7,000 ms` ceiling; `500`-user target `NOT ACHIEVED` on 1-worker host; [docs/load_testing_report.md](docs/load_testing_report.md)) and completed Developer-Assisted UAT (`8 PASS / 7 PARTIAL / 1 BLOCKED / 0 FAIL`; External Stakeholder UAT `PENDING EXTERNAL VALIDATION`; Docker runtime `NOT VERIFIED`) — full closure report in [docs/milestone4_final_report.md](docs/milestone4_final_report.md).
-
----
-
-## 10. Historical Data Integrity & Invariants
-
-Stage 7 migration & Milestone 4 verification enforce zero data loss and preserve historical records across migrations (`vendors`, `products` retaining nullable legacy `cost_price`, `customers`, `transactions`, `inventory`, `users`, and `daily_sales_mart` matching operational DB GMV).
-
----
-
-## 11. Stage 8 & Phase C: Docker Containerization & CI/CD Pipeline
-
-ShopSense provides a hardened multi-service Docker Compose topology (`docker-compose.yml`) with non-root execution (`appuser`, UID/GID `10001`), fail-closed production secrets, readiness probes, and four named persistent volumes (`postgres_data`, `mlflow_data`, `models_data`, `logs_data`).
-
-> **Docker Runtime Transparency:** Docker Compose configuration, non-root ownership, and production fail-closed checks are statically and test-verified (`tests/test_phase_c_docker_and_production.py`, `249` isolated regression tests passing on host). **Docker Engine / CLI and WSL are not installed on this Windows host, so live image builds (`docker compose up --build`) and multi-container runtime remain `UNVERIFIED` until run on a Docker-enabled host.** See [Deployment & Setup Guide](docs/deployment_setup_guide.md) for full details.
-
-### A. Container Topology & Service Architecture
-
-```
-                                  ┌───────────────────────────┐
-                                  │   Host Browser / Client   │
-                                  └─────────────┬─────────────┘
-                                                │
-                 ┌──────────────────────────────┼──────────────────────────────┐
-                 │ :8501                        │ :8000                        │ :5000
-                 ▼                              ▼                              ▼
-  ┌──────────────────────────────┐ ┌───────────────────────────┐ ┌───────────────────────────┐
-  │      shopsense-dashboard     │ │     shopsense-backend     │ │      shopsense-mlflow     │
-  │     (Streamlit 10 Views)     │ │    (FastAPI REST APIs)    │ │ (Tracking Server & Registry)│
-  │  Internal: :8501             │ │ Internal: :8000           │ │ Internal: :5000           │
-  │  User: appuser (non-root)    │ │ User: appuser (non-root)  │ │ User: appuser (non-root)  │
-  └──────────────┬───────────────┘ └─────────────┬─────────────┘ └─────────────┬─────────────┘
-                 │                               │                             │
-                 │ http://backend:8000           │ http://mlflow:5000          │
-                 │                               │                             │
-                 └───────────────────────────────┼─────────────────────────────┘
-                                                 │
-                                                 │ postgresql://db:5432/shopsense
-                                                 ▼
-                                  ┌───────────────────────────┐
-                                  │        shopsense-db       │
-                                  │   (PostgreSQL 15 Alpine)  │
-                                  │ Internal: :5432           │
-                                  │ Persistent: postgres_data │
-                                  └───────────────────────────┘
-```
-
-### B. Docker Compose Services & Port Mappings
-
-| Service | Container Name | Image / Build | Port Mapping | Healthcheck Endpoint / Command |
-|---|---|---|---|---|
-| **Database** | `shopsense-db` | `postgres:15-alpine` | `5432:5432` | `pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-shopsense}` |
-| **MLflow Server** | `shopsense-mlflow` | `./Dockerfile.backend` (`mlflow server`) | `5000:5000` | `curl -fsS http://localhost:5000/api/2.0/mlflow/experiments/search?max_results=1` |
-| **Backend API** | `shopsense-backend` | `./Dockerfile.backend` | `8000:8000` | `curl -fsS http://localhost:8000/health/ready` *(waits on `db` + `mlflow` healthy)* |
-| **Dashboard** | `shopsense-dashboard` | `./Dockerfile.dashboard` | `8501:8501` | `curl -fsS http://localhost:8501/_stcore/health` *(waits on `backend` healthy)* |
-
-### C. Prerequisites
-- **Docker Engine `20.10+` & Docker Compose V2** (Linux/macOS/Docker Desktop).
-- Minimum `4 GB` RAM recommended for multi-container orchestration.
-
-### D. Environment Configuration
-Copy `.env.example` to `.env` and populate strong non-default secrets (Compose refuses to start if `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, or `SECRET_KEY`/`JWT_SECRET_KEY` are omitted):
-```powershell
-Copy-Item .env.example .env
-```
-Key parameters (see [Deployment & Setup Guide](docs/deployment_setup_guide.md) & [`.env.example`](.env.example)):
-```dotenv
-ENVIRONMENT=production
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=<strong-postgres-password>
-POSTGRES_DB=shopsense
-DATABASE_URL=postgresql://postgres:<strong-postgres-password>@localhost:5432/shopsense
-API_BASE_URL=http://127.0.0.1:8000
-PUBLIC_API_URL=http://localhost:8000
-MLFLOW_TRACKING_URI=http://127.0.0.1:5000
-FORECAST_MODEL_PATH=models/inventory_model.pkl
-SECRET_KEY=<64-hex-char-random-secret>
-JWT_SECRET_KEY=<same-64-hex-char-random-secret>
-ADMIN_EMAIL=admin@shopsense.internal
-ADMIN_PASSWORD=<strong-admin-password-min-12-chars>
-```
-
-### E. Quickstart with Docker Compose (Target Docker Host)
-
-1. **Validate configuration and build/start services:**
-   ```bash
-   docker compose config
-   docker compose up --build -d
-   ```
-
-2. **Monitor startup and healthchecks:**
-   ```bash
-   docker compose ps
-   docker compose logs -f backend
-   ```
-
-3. **Access application endpoints:**
-   - **Streamlit Interactive UI:** [http://localhost:8501](http://localhost:8501)
-   - **FastAPI Readiness Probe:** [http://localhost:8000/health/ready](http://localhost:8000/health/ready)
-   - **FastAPI Interactive Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-   - **FastAPI OpenAPI Schema:** [http://localhost:8000/openapi.json](http://localhost:8000/openapi.json)
-   - **MLflow Tracking Server:** [http://localhost:5000](http://localhost:5000)
-
-4. **Stop services cleanly:**
-   ```bash
-   docker compose down
-   ```
-
-5. **Stop services and purge persistent storage (destructive):**
-   ```bash
-   docker compose down -v
-   ```
-
-### F. Automated Container Initialization (`docker_entrypoint.py`)
-- **Fail-Closed Startup Validation:** Calls `validate_runtime_configuration()` first to enforce strong secrets, aligned `SECRET_KEY`/`JWT_SECRET_KEY`, valid PostgreSQL `DATABASE_URL`, and non-default `ADMIN_PASSWORD` (`>=12` chars) in `production`.
-- **Readiness Polling & Idempotent Schema Init:** Polls PostgreSQL socket, runs `Base.metadata.create_all`, Stage 7 & vendor onboarding migrations, seeds CSV data **only when `vendors == 0`**, builds `daily_sales_mart` if empty, bootstraps admin idempotently, and initializes `FORECAST_MODEL_PATH` only if absent (`initialize_forecast_artifact()` preserves existing models across restarts).
-
-### G. Manual Database Management in Docker
 ```bash
-docker compose exec backend python migrate_stage7.py
-docker compose exec backend python bootstrap_admin.py --email admin@shopsense.internal --password "<NewStrongPassword123!>" --force
-docker compose exec backend python validate_consistency.py
+cp .env.example .env   # Windows PowerShell: Copy-Item .env.example .env
 ```
 
-### H. Local Development Startup (Without Docker)
-For native host execution (verified on Windows Python `3.10.6` + PostgreSQL):
-```powershell
-.\.venv\Scripts\Activate.ps1
+For `ENVIRONMENT=production`, set strong aligned values for `SECRET_KEY` and `JWT_SECRET_KEY` (`>= 32` chars), a valid PostgreSQL `DATABASE_URL`, and a strong `ADMIN_PASSWORD` (`>= 12` chars). See [docs/deployment_setup_guide.md](docs/deployment_setup_guide.md) for non-echoing secret generation instructions.
+
+---
+
+## 16. Database Initialization & Sample Data
+
+Tracked sample CSVs under `data/` provide a clean baseline dataset: **`5` vendors**, **`10` products**, **`10` inventory rows**, **`60` customers**, **`600` transactions**, **`440` stock movements**, and **`1,342` customer interactions**.
+
+Run the idempotent initialization sequence against PostgreSQL:
+
+```bash
+# 1. Create all 16 ORM tables
 python create_tables.py
+
+# 2. Apply Stage 7 auth/RBAC and vendor onboarding migrations (idempotent)
 python migrate_stage7.py
 python migrate_vendor_onboarding.py
-python seed_data.py
-python bootstrap_admin.py --email admin@shopsense.internal --password "<StrongAdminPassword123!>"
+# (If upgrading an older pre-Stage 4/6 schema, also run migrate_stage4.py and migrate_stage6.py)
 
+# 3. Seed baseline CSV data (safe to re-run; resets PostgreSQL serial sequences)
+python seed_data.py
+
+# 4. Create or reset root Administrator credentials (interactive prompt or --password)
+python bootstrap_admin.py --email admin@shopsense.internal
+```
+
+*(Optional)* Build the dimensional data mart (`daily_sales_mart`) immediately:
+
+```bash
+python -c "from app.database import SessionLocal; from app.services.etl import refresh_daily_sales_mart; db = SessionLocal(); print(refresh_daily_sales_mart(db=db, full_rebuild=True)); db.close()"
+```
+
+---
+
+## 17. Running the Backend & Frontend
+
+Launch the three local services in separate terminals (with `.venv` activated):
+
+```bash
 # Terminal 1: MLflow Tracking Server
 python -m mlflow server --backend-store-uri sqlite:///mlflow.db --host 127.0.0.1 --port 5000
+
 # Terminal 2: FastAPI Backend API
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-# Terminal 3: Streamlit Dashboard
+
+# Terminal 3: Streamlit Interactive Dashboard
 python -m streamlit run dashboard/dashboard.py --server.port 8501 --server.address 127.0.0.1
 ```
 
-### I. GitHub Actions CI/CD Pipeline (`.github/workflows/ci.yml`)
-Automated verification on `push` / `pull_request` to `main` (`ubuntu-latest`, Python `3.10`, PostgreSQL `15-alpine`): compiles Python sources, initializes DB/migrations/seed, runs `validate_consistency.py` (`12/12`), runs `pytest`, and executes Streamlit `AppTest` with `0` exceptions.
+**Local Endpoints:**
+- **Streamlit UI:** `http://127.0.0.1:8501`
+- **FastAPI Swagger UI / OpenAPI:** `http://127.0.0.1:8000/docs` · `http://127.0.0.1:8000/openapi.json`
+- **Health Probes:** `http://127.0.0.1:8000/health/live` · `http://127.0.0.1:8000/health/ready`
+- **MLflow UI:** `http://127.0.0.1:5000`
 
-### J. Persistent Volume Storage
-- `shopsense-postgres-data` (`/var/lib/postgresql/data`): Preserves transaction ledgers, auth/RBAC tables, ETL marts, and audit logs.
-- `shopsense-mlflow-data` (`/mlflow`): Preserves `mlflow.db` backend store and `/mlflow/artifacts` owned by non-root `10001:10001`.
-- `shopsense-models-data` (`/app/models`): Preserves `models/inventory_model.pkl` across restarts (`rw` on `backend`, `:ro` on `dashboard`).
-- `shopsense-logs-data` (`/app/logs`): Preserves rotating logs (`shopsense-backend.log` and `shopsense-dashboard.log`).
+---
 
-### K. Troubleshooting Common Startup Errors
-See [Deployment & Setup Guide § 9](docs/deployment_setup_guide.md#9-troubleshooting-startup--container-issues) and [Operations Manual § 7](docs/operations_manual.md#7-incident-escalation--safe-recovery-playbook).
+## 18. Docker Deployment
 
+`docker-compose.yml` defines a 4-container topology (`shopsense-db` on Postgres `15-alpine`, `shopsense-mlflow`, `shopsense-backend`, `shopsense-dashboard`) running application containers as unprivileged UID/GID `10001` (`appuser`) with readiness-gated `depends_on`, fail-closed `docker_entrypoint.py` initialization, and four persistent volumes (`shopsense-postgres-data`, `shopsense-mlflow-data`, `shopsense-models-data`, `shopsense-logs-data`).
+
+> **Environment Verification Boundary:** Static YAML/Dockerfile/entrypoint/production-secret checks are verified in `tests/test_phase_c_docker_and_production.py`. Because Docker Engine/CLI was not installed on the original Windows development host, live `docker compose up --build` container execution remains **`UNVERIFIED`** until run on a Docker-enabled host.
+
+```bash
+# On a Docker-enabled host (Docker Engine 20.10+ & Compose V2, after populating .env):
+docker compose config
+docker compose up --build -d
+docker compose ps
+```
+
+---
+
+## 19. Testing & Quality Assurance
+
+The test suite uses isolated SQLite fixtures (`tests/conftest.py`) and does not mutate PostgreSQL:
+
+```bash
+# Full regression suite (337 collected items across 28 test_*.py modules)
+pytest tests/ -q
+
+# Targeted security, ETL, ML & Docker config suites
+pytest tests/test_stage7_auth_security.py tests/test_logout_refresh_token_security.py -v
+pytest tests/test_stage6_etl.py tests/test_stage5_intelligence.py tests/test_stage4_commerce.py -v
+pytest tests/test_phase_a_logging_and_security.py tests/test_phase_b_validation_and_monitoring.py tests/test_phase_c_docker_and_production.py -v
+
+# 12-assertion analytical consistency validator (requires configured DATABASE_URL)
+python validate_consistency.py
+```
+
+- **CI Pipeline (`.github/workflows/ci.yml`):** Runs on `push` / `pull_request` to `main` (`ubuntu-latest`, Python `3.10`, `postgres:15-alpine`) — compiles all Python modules, initializes DB/migrations/seed, runs `validate_consistency.py`, runs `pytest tests/ -v`, and verifies Streamlit `AppTest` with zero exceptions.
+
+---
+
+## 20. Benchmark & UAT Results
+
+All figures below come directly from persisted reports in `docs/` and `data/`, clearly separating isolated benchmarks, localhost single-worker load tests, and functional UAT:
+
+| Validation Area | Measured Outcome | Scope & Conditions | Source Report |
+| :--- | :--- | :--- | :--- |
+| **Phase 1: 100K Vectorized Benchmark** | `100,000` rows generated, written, loaded, validated (`87.37 ms`), and aggregated across `8` Pandas/NumPy workloads (`0.9330 s`, `17.29 MB` heap) in **`5.8212 s`** end-to-end | Isolated in-memory Pandas/NumPy (`seed=42`); excludes PostgreSQL round-trip overhead | [benchmark_100k_report.md](docs/benchmark_100k_report.md) |
+| **Phase 4: SQL & Index Optimization** | Fixed `/analytics/revenue/profit-margins` `HTTP 500 -> 86.07 ms`; accelerated `/analytics/revenue/growth` **`79.22x`** (`13,765 -> 173.76 ms`), `/analytics/vendors/payouts` **`13.88x`** (`52 -> 4` queries), `6M` executive summary **`7.92x`**; `7/7` `100K` numerical parity; 10-user localhost **`94.26 RPS`**, `182.19 ms` P95, `0%` errors | Isolated `100K` SQLite (`integrated_100k.db`) + localhost single-worker Uvicorn → Postgres (`606` txns) | [phase4_performance_report.md](docs/phase4_performance_report.md) |
+| **Step 11: Authenticated Locust Load** | `50` users stable (`441` reqs, `0` failures, `22.03 RPS`, `2,900 ms` P95); **`100` users** peak (`633` reqs, `0` failures, `22.49 RPS`, `51` PG conns) halted by `P95 > 5,000 ms` (`7,000 ms`). **`500`-user target: `NOT ACHIEVED`** | Single-worker Windows host (`7.8 GB` RAM); GIL + AnyIO 40-threadpool + 50-conn pool bound | [load_testing_report.md](docs/load_testing_report.md) |
+| **Analytical Consistency** | **`12 / 12` assertions passed (`100.0%`)** across Revenue, Customer, Inventory & Forecast bounds | Live operational PostgreSQL (`606` txns, `₹102,060.55` GMV, `61` customers, `1,100` stock units) | [consistency_report.json](data/consistency_report.json) |
+| **Step 12: Developer Pre-UAT** | **`8 PASS / 7 PARTIAL / 1 BLOCKED / 0 FAIL`** across `16` scenarios & `21` role views; `DEF-UAT-01..03` resolved & verified. **External Stakeholder UAT: `PENDING EXTERNAL VALIDATION`** | Non-destructive live UI/API walkthroughs (`PARTIAL` for DB-mutating steps & pending survey; `BLOCKED` on preserved unowned pending vendor) | [uat_execution_report.md](docs/uat_execution_report.md) |
+
+---
+
+## 21. Screenshots & Demo Access
+
+No static screenshot or GIF files are currently committed to the repository. You can explore the live application locally using the startup commands in [§ 17](#17-running-the-backend--frontend):
+- **Interactive API Explorer (Swagger):** `http://127.0.0.1:8000/docs`
+- **Streamlit Multi-Role Portal:** `http://127.0.0.1:8501` (register a `CUSTOMER` account via the UI, apply as a `VENDOR`, or sign in with your bootstrapped `ADMIN` account via `bootstrap_admin.py` to inspect all `12` Admin views including `💎 Executive BI`, `⚡ ETL & Data Warehouse`, and `🩺 Integration Status / System Health`).
+
+---
+
+## 22. Limitations & Future Improvements
+
+- **Single-Worker Concurrency Ceiling:** Under single-worker Uvicorn on a `7.8 GB` host, CPU-bound Pandas/Scikit-Learn routes (`/analytics/customers/clv/{id}`, `/recommendations/hybrid/{id}`) saturate at `100` concurrent users (`P95 = 7,000 ms`). Reaching `500` concurrent users requires horizontal ASGI worker scaling (`gunicorn` with `N >= 4` workers, `DISABLE_BACKGROUND_SCHEDULER=true` on API workers, isolated scheduler container), pool sizing within `pg_max_connections`, and shared/Redis response caching.
+- **Docker Live Runtime Unverified:** `docker-compose.yml` and Dockerfiles pass static & secret checks, but `docker compose up --build` has not yet been executed on a Docker-enabled host.
+- **Sparse Multi-Year Forecasting Tail & Small Sample Sizes:** Operational PostgreSQL history contains a `21`-month zero-transaction gap (`2025-01..2026-09`) and sparse `2026-10`/`2026-11` demo months (`3`–`5` units), inflating out-of-sample WAPE; churn (`N = 60`) and recommender evaluation (`10` seeded SKUs, `ndcg_at_k` approximation) also reflect demonstration data scale rather than high-volume production traffic.
+- **Default Model Path Fallback Notice:** `backend/config.py` defaults `FORECAST_MODEL_PATH` to `models/forecast.pkl` and `RECOMMENDATION_MODEL_PATH` to `models/recommender.pkl`; `/admin/health` reports `DEGRADED` notices while falling back to `models/inventory_model.pkl` and the dynamic CF + TF-IDF engine unless explicit artifacts are configured.
+- **External Stakeholder UAT Pending:** Role-based walkthroughs (`UAT-01`–`UAT-16`) with external stakeholders and formal acceptance scoring (`>= 85%`) remain to be executed in an isolated UAT schema ([docs/uat_recording_template.md](docs/uat_recording_template.md)).

@@ -340,7 +340,8 @@ def test_08_dockerignore_excludes_bloat_and_retains_runtime_assets():
         assert runtime_keep not in ignore_lines
 
 
-def test_09_mlflow_artifact_proxy_single_worker_and_cli_validation(tmp_path, monkeypatch):
+def test_09_mlflow_artifact_proxy_single_worker_and_cli_validation(tmp_path):
+    import os
     from click.testing import CliRunner
     import mlflow
     from mlflow.cli import server as mlflow_server_cmd
@@ -366,56 +367,68 @@ def test_09_mlflow_artifact_proxy_single_worker_and_cli_validation(tmp_path, mon
     def _fake_run_server(*args, **kwargs):
         captured["args"] = args
 
-    # Simulate Linux container runtime (Dockerfile.backend) when validating --workers 1 on Windows hosts
-    with (
-        mock.patch.object(mlflow.cli.sys, "platform", "linux"),
-        mock.patch("mlflow.server._run_server", side_effect=_fake_run_server),
-    ):
-        res = CliRunner().invoke(
-            mlflow_server_cmd,
-            [
-                "--backend-store-uri",
-                db_uri,
-                "--serve-artifacts",
-                "--default-artifact-root",
-                "mlflow-artifacts:/",
-                "--artifacts-destination",
-                dest_dir,
-                "--workers",
-                "1",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "5000",
-            ],
-        )
-    assert res.exit_code == 0, res.output
-    assert captured["args"][2] == "mlflow-artifacts:/"
-    assert captured["args"][3] is True
-    assert captured["args"][5] == dest_dir
-    assert str(captured["args"][9]) == "1"
+    orig_env_tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
+    orig_env_registry_uri = os.environ.get("MLFLOW_REGISTRY_URI")
+    orig_tracking_uri = mlflow.get_tracking_uri() if mlflow.is_tracking_uri_set() else None
 
-    # Confirm Linux Gunicorn command explicitly pins -w 1 rather than MLflow's default 4
-    gunicorn_cmd = mlflow.server._build_gunicorn_command(None, "0.0.0.0", 5000, 1, "mlflow.server:app")
-    assert gunicorn_cmd[gunicorn_cmd.index("-w") + 1] == "1"
-
-    store = SqlAlchemyStore(db_uri=db_uri, default_artifact_root="mlflow-artifacts:/")
     try:
-        exp_id = store.create_experiment("Inventory_Forecasting")
-        run = store.create_run(exp_id, "appuser", 0, [], "proxy_check")
-        assert run.info.artifact_uri.startswith("mlflow-artifacts:/")
-    finally:
-        store.engine.dispose()
+        # Simulate Linux container runtime (Dockerfile.backend) when validating --workers 1 on Windows hosts
+        with (
+            mock.patch.object(mlflow.cli.sys, "platform", "linux"),
+            mock.patch("mlflow.server._run_server", side_effect=_fake_run_server),
+        ):
+            res = CliRunner().invoke(
+                mlflow_server_cmd,
+                [
+                    "--backend-store-uri",
+                    db_uri,
+                    "--serve-artifacts",
+                    "--default-artifact-root",
+                    "mlflow-artifacts:/",
+                    "--artifacts-destination",
+                    dest_dir,
+                    "--workers",
+                    "1",
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    "5000",
+                ],
+            )
+        assert res.exit_code == 0, res.output
+        assert captured["args"][2] == "mlflow-artifacts:/"
+        assert captured["args"][3] is True
+        assert captured["args"][5] == dest_dir
+        assert str(captured["args"][9]) == "1"
 
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
-    prev_uri = mlflow.get_tracking_uri()
-    mlflow.set_tracking_uri("http://mlflow:5000")
-    try:
+        # Confirm Linux Gunicorn command explicitly pins -w 1 rather than MLflow's default 4
+        gunicorn_cmd = mlflow.server._build_gunicorn_command(None, "0.0.0.0", 5000, 1, "mlflow.server:app")
+        assert gunicorn_cmd[gunicorn_cmd.index("-w") + 1] == "1"
+
+        store = SqlAlchemyStore(db_uri=db_uri, default_artifact_root="mlflow-artifacts:/")
+        try:
+            exp_id = store.create_experiment("Inventory_Forecasting")
+            run = store.create_run(exp_id, "appuser", 0, [], "proxy_check")
+            assert run.info.artifact_uri.startswith("mlflow-artifacts:/")
+        finally:
+            store.engine.dispose()
+
+        os.environ["MLFLOW_TRACKING_URI"] = "http://mlflow:5000"
+        mlflow.set_tracking_uri("http://mlflow:5000")
         repo = get_artifact_repository("mlflow-artifacts:/1/run/artifacts")
         assert repo.__class__.__name__ == "MlflowArtifactsRepository"
         assert repo.artifact_uri.startswith("http://mlflow:5000/api/2.0/mlflow-artifacts/artifacts")
     finally:
-        mlflow.set_tracking_uri(prev_uri)
+        mlflow.set_tracking_uri(orig_tracking_uri)
+        mlflow.set_registry_uri(orig_env_registry_uri)
+        if orig_env_tracking_uri is None:
+            os.environ.pop("MLFLOW_TRACKING_URI", None)
+        else:
+            os.environ["MLFLOW_TRACKING_URI"] = orig_env_tracking_uri
+        if orig_env_registry_uri is None:
+            os.environ.pop("MLFLOW_REGISTRY_URI", None)
+        else:
+            os.environ["MLFLOW_REGISTRY_URI"] = orig_env_registry_uri
 
 
 def test_10_compose_pools_host_port_safe_db_components_resources_and_docs(monkeypatch):
