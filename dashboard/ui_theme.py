@@ -5,7 +5,7 @@ Provides:
   - Cool White SaaS canvas (#F8FAFC) with Midnight Navy sidebar (#111827),
     Electric Violet primary accents (#8B5CF6), Sky Blue secondary accents (#38BDF8),
     Emerald positive indicators (#10B981), and Amber warning indicators (#F59E0B).
-  - Consistent rounded cards, badges, KPI tiles, hero banners, and login showcase HTML.
+  - Consistent semantic CSS tokens, rounded cards, badges, KPI tiles, and hero banners.
   - Coordinated light Plotly chart theme helper (`style_chart`).
 """
 
@@ -22,9 +22,6 @@ BRAND_PALETTE = [
     "#111827",  # Midnight Navy
 ]
 
-# Retained alias for backwards compatibility
-TEAL_PALETTE = BRAND_PALETTE
-
 BRAND_CONTINUOUS_SCALE = [
     [0.0, "#E0F2FE"],
     [0.45, "#38BDF8"],
@@ -32,14 +29,22 @@ BRAND_CONTINUOUS_SCALE = [
     [1.0, "#8B5CF6"],
 ]
 
+CHART_HEIGHT_SM = 300
+CHART_HEIGHT_MD = 350
+
 
 def style_chart(
     fig,
     height: Optional[int] = None,
     show_legend: Optional[bool] = None,
     title: Optional[str] = None,
+    margin: Optional[dict] = None,
 ):
     """Apply unified clean Cool White enterprise Plotly layout to any figure."""
+    top_margin = 52
+    leg = getattr(fig.layout, "legend", None)
+    if getattr(leg, "orientation", None) == "h" and (getattr(leg, "y", None) or 0) >= 1.0:
+        top_margin = 76
     layout_kwargs = dict(
         template="plotly_white",
         paper_bgcolor="rgba(0,0,0,0)",
@@ -50,7 +55,7 @@ def style_chart(
             size=12,
         ),
         hoverlabel=dict(bgcolor="#111827", font_color="#F8FAFC", bordercolor="#8B5CF6"),
-        margin=dict(l=20, r=20, t=44, b=28),
+        margin=margin or dict(l=20, r=24, t=top_margin, b=30),
     )
     existing_title = getattr(getattr(fig.layout, "title", None), "text", None)
     if title is not None:
@@ -97,14 +102,43 @@ def get_global_css(authenticated: bool = True) -> str:
     bg_rule = (
         "background: radial-gradient(circle at top right, rgba(139, 92, 246, 0.11), transparent 46%), "
         "radial-gradient(circle at bottom left, rgba(56, 189, 248, 0.11), transparent 46%), "
-        "#F8FAFC;"
+        "var(--ss-canvas);"
         if not authenticated
-        else "background-color: #F8FAFC;"
+        else "background-color: var(--ss-canvas);"
     )
 
     return f"""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+    :root {{
+        --ss-navy: #111827;
+        --ss-navy-elev: #1E293B;
+        --ss-violet: #8B5CF6;
+        --ss-violet-hover: #7C3AED;
+        --ss-violet-active: #6D28D9;
+        --ss-violet-soft: #F5F3FF;
+        --ss-sky: #38BDF8;
+        --ss-sky-soft: #E0F2FE;
+        --ss-canvas: #F8FAFC;
+        --ss-surface: #FFFFFF;
+        --ss-emerald: #10B981;
+        --ss-amber: #F59E0B;
+        --ss-danger: #EF4444;
+        --ss-text-primary: #0F172A;
+        --ss-text-secondary: #334155;
+        --ss-text-muted: #475569;
+        --ss-text-subtle: #64748B;
+        --ss-border: #E2E8F0;
+        --ss-border-strong: #CBD5E1;
+        --ss-radius-sm: 8px;
+        --ss-radius-md: 12px;
+        --ss-radius-lg: 16px;
+        --ss-radius-pill: 999px;
+        --ss-shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.04);
+        --ss-shadow-md: 0 6px 18px rgba(15, 23, 42, 0.06);
+        --ss-shadow-hero: 0 10px 26px rgba(17, 24, 39, 0.14);
+    }}
 
     {hide_sidebar_css}
 
@@ -114,7 +148,7 @@ def get_global_css(authenticated: bool = True) -> str:
 
     .stApp {{
         {bg_rule}
-        color: #0F172A;
+        color: var(--ss-text-primary);
     }}
 
     /* Clean top header chrome */
@@ -133,10 +167,16 @@ def get_global_css(authenticated: bool = True) -> str:
 
     /* ── Midnight Navy Sidebar (#111827) ─────────────────────────────────── */
     section[data-testid="stSidebar"] {{
-        background: linear-gradient(180deg, #111827 0%, #0F172A 100%) !important;
-        border-right: 1px solid #1E293B !important;
+        background: linear-gradient(180deg, var(--ss-navy) 0%, var(--ss-text-primary) 100%) !important;
+        border-right: 1px solid var(--ss-navy-elev) !important;
     }}
-    section[data-testid="stSidebar"] * {{
+    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] li,
+    section[data-testid="stSidebar"] div[role="radiogroup"] label p,
+    section[data-testid="stSidebar"] h1,
+    section[data-testid="stSidebar"] h2,
+    section[data-testid="stSidebar"] h3,
+    section[data-testid="stSidebar"] h4 {{
         color: #E2E8F0;
     }}
     section[data-testid="stSidebar"] hr {{
@@ -146,12 +186,13 @@ def get_global_css(authenticated: bool = True) -> str:
     section[data-testid="stSidebar"] .stCaption,
     section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
         color: #94A3B8 !important;
+        font-size: 0.8rem !important;
     }}
     section[data-testid="stSidebar"] code,
     section[data-testid="stSidebar"] .stCaption code {{
-        background: rgba(139, 92, 246, 0.16) !important;
+        background: rgba(139, 92, 246, 0.18) !important;
         color: #DDD6FE !important;
-        border: 1px solid rgba(167, 139, 250, 0.34) !important;
+        border: 1px solid rgba(167, 139, 250, 0.36) !important;
         border-radius: 6px !important;
         padding: 2px 7px !important;
         font-size: 0.78rem !important;
@@ -161,93 +202,99 @@ def get_global_css(authenticated: bool = True) -> str:
     section[data-testid="stSidebar"] div[role="radiogroup"] > label {{
         background: transparent;
         border: 1px solid transparent;
-        border-radius: 10px !important;
+        border-radius: var(--ss-radius-sm) !important;
         padding: 8px 12px !important;
         margin-bottom: 4px !important;
         transition: all 0.16s ease;
         cursor: pointer;
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {{
-        background: rgba(56, 189, 248, 0.10) !important;
-        border-color: rgba(56, 189, 248, 0.25) !important;
+        background: rgba(56, 189, 248, 0.12) !important;
+        border-color: rgba(56, 189, 248, 0.28) !important;
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label[data-checked="true"],
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {{
         background: linear-gradient(90deg, rgba(139, 92, 246, 0.28) 0%, rgba(56, 189, 248, 0.12) 100%) !important;
-        border: 1px solid rgba(139, 92, 246, 0.55) !important;
+        border: 1px solid rgba(139, 92, 246, 0.58) !important;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {{
         color: #FFFFFF !important;
         font-weight: 700 !important;
     }}
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:focus-visible) {{
+        outline: 2px solid var(--ss-sky) !important;
+        outline-offset: 2px !important;
+    }}
     section[data-testid="stSidebar"] div[role="radiogroup"] input[type="radio"] {{
-        accent-color: #8B5CF6 !important;
+        accent-color: var(--ss-violet) !important;
     }}
     section[data-testid="stSidebar"] .stButton > button {{
-        background: rgba(255, 255, 255, 0.06) !important;
-        color: #F8FAFC !important;
-        border: 1px solid rgba(148, 163, 184, 0.26) !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        color: var(--ss-canvas) !important;
+        border: 1px solid rgba(148, 163, 184, 0.32) !important;
         box-shadow: none !important;
     }}
-    section[data-testid="stSidebar"] .stButton > button:hover {{
-        background: rgba(139, 92, 246, 0.24) !important;
-        border-color: #8B5CF6 !important;
+    section[data-testid="stSidebar"] .stButton > button:hover:not(:disabled) {{
+        background: rgba(139, 92, 246, 0.28) !important;
+        border-color: var(--ss-violet) !important;
+        color: #FFFFFF !important;
+    }}
+    section[data-testid="stSidebar"] .stButton > button:focus-visible,
+    section[data-testid="stSidebar"] a:focus-visible {{
+        outline: 2px solid var(--ss-sky) !important;
+        outline-offset: 2px !important;
     }}
 
     /* ── Typography ──────────────────────────────────────────────────────── */
     h1, h2, h3, h4, h5 {{
-        color: #0F172A !important;
+        color: var(--ss-text-primary) !important;
         letter-spacing: -0.02em;
     }}
-    .ss-hero h2,
-    .ss-login-brand h2 {{
+    .ss-hero h2 {{
         color: #FFFFFF !important;
     }}
 
     /* ── Cards, Hero & Metric Tiles ──────────────────────────────────────── */
+    .sp-card,
+    div[data-testid="stVerticalBlockBorderWrapper"] {{
+        background-color: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-md);
+        box-shadow: var(--ss-shadow-sm);
+    }}
     .sp-card {{
-        background-color: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 14px;
         padding: 18px 20px;
         margin-bottom: 14px;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
         transition: box-shadow 0.18s ease, border-color 0.18s ease;
     }}
     .sp-card:hover {{
-        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-        border-color: #CBD5E1;
+        box-shadow: var(--ss-shadow-md);
+        border-color: var(--ss-border-strong);
     }}
     .sp-card-title {{
         font-size: 0.76rem;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        color: #64748B;
+        color: var(--ss-text-subtle);
         margin-bottom: 6px;
-    }}
-    .sp-card-value {{
-        font-size: 1.7rem;
-        font-weight: 800;
-        color: #0F172A;
-        line-height: 1.15;
     }}
     .sp-card-sub {{
         font-size: 0.82rem;
-        color: #64748B;
+        color: var(--ss-text-muted);
         margin-top: 6px;
     }}
 
     /* Midnight Navy + Subtle Violet Hero Banner */
     .ss-hero {{
-        background: linear-gradient(135deg, #111827 0%, #1E293B 58%, #2E1065 100%);
+        background: linear-gradient(135deg, var(--ss-navy) 0%, var(--ss-navy-elev) 58%, #2E1065 100%);
         border: 1px solid #312E81;
-        border-radius: 16px;
+        border-radius: var(--ss-radius-lg);
         padding: 26px 28px;
         margin-bottom: 18px;
         color: #FFFFFF;
-        box-shadow: 0 10px 26px rgba(17, 24, 39, 0.14);
+        box-shadow: var(--ss-shadow-hero);
     }}
     .ss-hero-tag {{
         display: inline-flex;
@@ -259,7 +306,7 @@ def get_global_css(authenticated: bool = True) -> str:
         font-size: 0.78rem;
         font-weight: 600;
         padding: 4px 12px;
-        border-radius: 999px;
+        border-radius: var(--ss-radius-pill);
         margin-bottom: 12px;
     }}
     .ss-hero h2 {{
@@ -281,33 +328,34 @@ def get_global_css(authenticated: bool = True) -> str:
         gap: 8px;
     }}
     .ss-hero-pill {{
-        background: rgba(56, 189, 248, 0.10);
-        border: 1px solid rgba(56, 189, 248, 0.28);
-        color: #E0F2FE;
+        background: rgba(56, 189, 248, 0.12);
+        border: 1px solid rgba(56, 189, 248, 0.32);
+        color: var(--ss-sky-soft);
         font-size: 0.78rem;
         font-weight: 600;
         padding: 5px 12px;
-        border-radius: 999px;
+        border-radius: var(--ss-radius-pill);
     }}
 
     /* Quick Action Strip Cards */
     .ss-quick-tile {{
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 12px;
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-md);
         padding: 12px 14px;
+        min-height: 78px;
         display: flex;
         align-items: center;
         gap: 12px;
         margin-bottom: 8px;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+        box-shadow: var(--ss-shadow-sm);
     }}
     .ss-icon-box {{
         width: 38px;
         height: 38px;
-        border-radius: 10px;
-        background: #F5F3FF;
-        color: #7C3AED;
+        border-radius: var(--ss-radius-sm);
+        background: var(--ss-violet-soft);
+        color: var(--ss-violet-hover);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -318,41 +366,98 @@ def get_global_css(authenticated: bool = True) -> str:
 
     /* Native Metric Styling */
     div[data-testid="stMetric"] {{
-        background-color: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 14px;
-        padding: 16px 18px;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+        background-color: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-md);
+        padding: 14px 14px;
+        box-shadow: var(--ss-shadow-sm);
+        height: 100%;
     }}
-    div[data-testid="stMetric"] label {{
-        color: #64748B !important;
+    div[data-testid="stMetric"] label,
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] p,
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] div,
+    div[data-testid="stMetric"] [data-testid="stMetricLabel"] * {{
+        color: var(--ss-text-subtle) !important;
         font-weight: 700 !important;
-        font-size: 0.78rem !important;
+        font-size: 0.74rem !important;
         text-transform: uppercase;
         letter-spacing: 0.04em;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
+        line-height: 1.25 !important;
     }}
-    div[data-testid="stMetric"] [data-testid="stMetricValue"] {{
-        color: #0F172A !important;
+    div[data-testid="stMetric"] [data-testid="stMetricValue"],
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] > div,
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] div,
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] * {{
+        color: var(--ss-text-primary) !important;
         font-weight: 800 !important;
-        font-size: 1.7rem !important;
+        font-size: clamp(1.02rem, 1.3vw, 1.45rem) !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
+        line-height: 1.2 !important;
+    }}
+    div[data-testid="stMetric"] > div,
+    div[data-testid="stMetric"] div:has(> [data-testid="stMetricDelta"]) {{
+        max-width: 100% !important;
+        overflow: visible !important;
+        flex-wrap: wrap !important;
+    }}
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] {{
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        white-space: normal !important;
+        height: auto !important;
+        width: fit-content !important;
+        max-width: 100% !important;
+        border-radius: var(--ss-radius-sm) !important;
+        padding: 3px 8px !important;
+        font-size: clamp(0.72rem, 0.85vw, 0.82rem) !important;
+        line-height: 1.3 !important;
+        flex-shrink: 1 !important;
+        overflow: visible !important;
+    }}
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] svg {{
+        flex-shrink: 0 !important;
+    }}
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] > div,
+    div[data-testid="stMetric"] [data-testid="stMetricDelta"] :not(svg):not(path) {{
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
+        line-height: 1.3 !important;
+        min-width: 0 !important;
+        flex: 0 1 auto !important;
     }}
 
-    /* Top Header Pills */
+    /* Status & Header Pills (compact inline by default; full width only in header columns) */
     .ss-pill {{
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
         white-space: nowrap !important;
-        width: 100%;
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 999px;
-        padding: 7px 12px;
+        width: auto;
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-pill);
+        padding: 6px 12px;
         font-size: 0.8rem;
         font-weight: 600;
-        color: #334155;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+        color: var(--ss-text-secondary);
+        box-shadow: var(--ss-shadow-sm);
+    }}
+    .ss-header-pill {{
+        width: 100%;
     }}
     .ss-pill-online {{
         background: #ECFDF5;
@@ -368,17 +473,17 @@ def get_global_css(authenticated: bool = True) -> str:
         display: flex;
         align-items: center;
         gap: 10px;
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 999px;
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-pill);
         padding: 4px 14px 4px 6px;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+        box-shadow: var(--ss-shadow-sm);
     }}
     .ss-avatar {{
         width: 30px;
         height: 30px;
-        border-radius: 999px;
-        background: linear-gradient(135deg, #8B5CF6 0%, #38BDF8 100%);
+        border-radius: var(--ss-radius-pill);
+        background: linear-gradient(135deg, var(--ss-violet) 0%, var(--ss-sky) 100%);
         color: #FFFFFF;
         font-weight: 700;
         font-size: 0.78rem;
@@ -390,9 +495,9 @@ def get_global_css(authenticated: bool = True) -> str:
 
     /* Inline code polish on light canvas */
     .stApp code {{
-        background: #F5F3FF;
-        color: #6D28D9;
-        border-radius: 5px;
+        background: var(--ss-violet-soft);
+        color: var(--ss-violet-active);
+        border-radius: 6px;
         padding: 1px 6px;
         font-weight: 600;
     }}
@@ -400,9 +505,9 @@ def get_global_css(authenticated: bool = True) -> str:
     /* Status Badges (Emerald, Amber, Violet, Sky) */
     .sp-badge {{
         display: inline-block;
-        padding: 3px 9px;
-        border-radius: 999px;
-        font-size: 0.72rem;
+        padding: 3px 10px;
+        border-radius: var(--ss-radius-pill);
+        font-size: 0.75rem;
         font-weight: 700;
         text-align: center;
         letter-spacing: 0.02em;
@@ -411,71 +516,147 @@ def get_global_css(authenticated: bool = True) -> str:
     .badge-healthy {{ background-color: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }}
     .badge-warning {{ background-color: #FEF3C7; color: #B45309; border: 1px solid #FCD34D; }}
     .badge-critical {{ background-color: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; }}
-    .badge-violet,
-    .badge-teal {{ background-color: #EDE9FE; color: #6D28D9; border: 1px solid #C4B5FD; }}
-    .badge-sky {{ background-color: #E0F2FE; color: #0369A1; border: 1px solid #7DD3FC; }}
+    .badge-violet {{ background-color: #EDE9FE; color: #6D28D9; border: 1px solid #C4B5FD; }}
+    .badge-sky {{ background-color: var(--ss-sky-soft); color: #0369A1; border: 1px solid #7DD3FC; }}
 
-    /* Login Showcase Panel */
-    .ss-login-brand {{
-        background: linear-gradient(145deg, #111827 0%, #1E293B 52%, #1E1B4B 100%);
-        border: 1px solid #312E81;
-        border-radius: 20px;
-        padding: 36px 34px;
-        color: #FFFFFF;
-        box-shadow: 0 20px 44px rgba(17, 24, 39, 0.18);
-    }}
-    .ss-login-feature {{
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(148, 163, 184, 0.22);
-        border-radius: 12px;
-        padding: 12px 14px;
-        margin-bottom: 10px;
-    }}
-
-    /* Primary Electric Violet Buttons */
-    .stButton > button {{
-        background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%) !important;
-        color: #FFFFFF !important;
-        border: none !important;
-        border-radius: 9px !important;
+    /* ── Button Hierarchy: Primary (Violet) vs Secondary / Download (Cool White) ── */
+    .stButton > button,
+    div[data-testid="stFormSubmitButton"] > button,
+    div[data-testid="stDownloadButton"] > button {{
+        border-radius: var(--ss-radius-sm) !important;
         font-weight: 600 !important;
-        padding: 0.5rem 1.1rem !important;
+        padding: 0.5rem 1.05rem !important;
         transition: all 0.18s ease-in-out !important;
+    }}
+    .stButton > button[kind="primary"],
+    .stButton > button[data-testid="stBaseButton-primary"],
+    .stButton > button[data-testid="baseButton-primary"],
+    div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"],
+    div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primaryFormSubmit"] {{
+        background: linear-gradient(135deg, var(--ss-violet) 0%, var(--ss-violet-hover) 100%) !important;
+        color: #FFFFFF !important;
+        border: 1px solid var(--ss-violet-hover) !important;
         box-shadow: 0 2px 6px rgba(139, 92, 246, 0.24) !important;
     }}
-    .stButton > button:hover:not(:disabled) {{
-        background: linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%) !important;
-        box-shadow: 0 4px 14px rgba(139, 92, 246, 0.38) !important;
+    .stButton > button[kind="primary"]:hover:not(:disabled),
+    .stButton > button[data-testid="stBaseButton-primary"]:hover:not(:disabled),
+    .stButton > button[data-testid="baseButton-primary"]:hover:not(:disabled),
+    div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"]:hover:not(:disabled),
+    div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primaryFormSubmit"]:hover:not(:disabled) {{
+        background: linear-gradient(135deg, var(--ss-violet-hover) 0%, var(--ss-violet-active) 100%) !important;
+        box-shadow: 0 4px 14px rgba(139, 92, 246, 0.36) !important;
         transform: translateY(-1px);
     }}
-    .stButton > button:disabled {{
-        background: #CBD5E1 !important;
-        color: #64748B !important;
-        box-shadow: none !important;
+
+    .stButton > button[kind="secondary"],
+    .stButton > button[data-testid="stBaseButton-secondary"],
+    .stButton > button[data-testid="baseButton-secondary"],
+    div[data-testid="stFormSubmitButton"] > button[kind="secondaryFormSubmit"],
+    div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-secondaryFormSubmit"],
+    div[data-testid="stDownloadButton"] > button {{
+        background: var(--ss-surface) !important;
+        color: var(--ss-navy) !important;
+        border: 1px solid var(--ss-border-strong) !important;
+        box-shadow: var(--ss-shadow-sm) !important;
+    }}
+    .stButton > button[kind="secondary"]:hover:not(:disabled),
+    .stButton > button[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+    .stButton > button[data-testid="baseButton-secondary"]:hover:not(:disabled),
+    div[data-testid="stFormSubmitButton"] > button[kind="secondaryFormSubmit"]:hover:not(:disabled),
+    div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-secondaryFormSubmit"]:hover:not(:disabled),
+    div[data-testid="stDownloadButton"] > button:hover:not(:disabled) {{
+        background: var(--ss-violet-soft) !important;
+        border-color: var(--ss-violet) !important;
+        color: var(--ss-violet-active) !important;
+        transform: translateY(-1px);
     }}
 
-    /* Form, Input & Tabs polish */
+    .stButton > button:disabled,
+    div[data-testid="stFormSubmitButton"] > button:disabled,
+    div[data-testid="stDownloadButton"] > button:disabled {{
+        background: var(--ss-border) !important;
+        color: var(--ss-text-secondary) !important;
+        border: 1px solid var(--ss-border-strong) !important;
+        box-shadow: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+        cursor: not-allowed !important;
+    }}
+
+    /* Form, Input, Tabs & Keyboard Accessibility Focus Rings */
     div[data-testid="stForm"] {{
-        background-color: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 14px;
+        background-color: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-md);
         padding: 20px;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+        box-shadow: var(--ss-shadow-sm);
     }}
     div[data-baseweb="input"]:focus-within,
+    div[data-baseweb="textarea"]:focus-within,
     div[data-baseweb="select"] > div:focus-within {{
-        border-color: #8B5CF6 !important;
-        box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.14) !important;
+        border-color: var(--ss-violet) !important;
+        box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.16) !important;
+    }}
+    .stButton > button:focus-visible,
+    div[data-testid="stFormSubmitButton"] > button:focus-visible,
+    div[data-testid="stDownloadButton"] > button:focus-visible,
+    button[data-baseweb="tab"]:focus-visible,
+    [data-testid="stPopover"] > div > button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible {{
+        outline: 2px solid var(--ss-violet) !important;
+        outline-offset: 2px !important;
     }}
     button[data-baseweb="tab"] {{
         font-weight: 600 !important;
-        color: #475569 !important;
+        color: var(--ss-text-muted) !important;
     }}
     button[data-baseweb="tab"][aria-selected="true"] {{
-        color: #7C3AED !important;
+        color: var(--ss-violet-hover) !important;
     }}
     div[data-baseweb="tab-highlight"] {{
-        background-color: #8B5CF6 !important;
+        background-color: var(--ss-violet) !important;
+    }}
+
+    /* ── Responsive Viewport Refinements ──────────────────────────────────── */
+    @media (max-width: 820px) {{
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {{
+            flex-wrap: wrap !important;
+        }}
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {{
+            flex: 1 1 calc(50% - 0.75rem) !important;
+            min-width: calc(50% - 0.75rem) !important;
+            max-width: 100% !important;
+        }}
+    }}
+    @media (max-width: 768px) {{
+        .block-container,
+        [data-testid="stMainBlockContainer"] {{
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
+        }}
+        .ss-hero {{
+            padding: 18px 18px;
+        }}
+        .ss-hero h2 {{
+            font-size: 1.3rem !important;
+        }}
+        .ss-pill {{
+            white-space: normal !important;
+            text-align: center;
+            margin-bottom: 6px;
+        }}
+        .ss-user-chip {{
+            padding: 4px 10px 4px 6px;
+            gap: 8px;
+        }}
+    }}
+    @media (max-width: 520px) {{
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {{
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }}
     }}
     </style>
     """
@@ -486,50 +667,12 @@ def render_brand_logo_html(subtitle: str = "MARKETPLACE ANALYTICS") -> str:
     safe_sub = html.escape(subtitle)
     return f"""
     <div style="display:flex; align-items:center; gap:11px; padding:4px 2px 10px 2px;">
-        <div style="width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,#8B5CF6 0%,#38BDF8 100%); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(139,92,246,0.38); flex-shrink:0;">
+        <div style="width:38px; height:38px; border-radius:10px; background:linear-gradient(135deg,#8B5CF6 0%,#38BDF8 100%); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(139,92,246,0.38); flex-shrink:0;">
             <span style="font-size:1.22rem;">🏬</span>
         </div>
         <div>
             <div style="font-size:1.28rem; font-weight:800; color:#FFFFFF; line-height:1.1; letter-spacing:-0.02em;">Shop<span style="color:#38BDF8;">Sense</span></div>
-            <div style="font-size:0.65rem; font-weight:700; letter-spacing:0.12em; color:#94A3B8; margin-top:2px;">{safe_sub}</div>
-        </div>
-    </div>
-    """
-
-
-def render_login_showcase_html() -> str:
-    """Render distinctive Midnight Navy + Violet/Sky showcase panel for the Login Page First."""
-    return """
-    <div class="ss-login-brand">
-        <div style="display:flex; align-items:center; gap:12px; margin-bottom:20px;">
-            <div style="width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#8B5CF6 0%,#38BDF8 100%); display:flex; align-items:center; justify-content:center; font-size:1.4rem; box-shadow:0 6px 18px rgba(139,92,246,0.4);">🏬</div>
-            <div>
-                <div style="font-size:1.55rem; font-weight:800; color:#FFFFFF; letter-spacing:-0.02em;">Shop<span style="color:#38BDF8;">Sense</span></div>
-                <div style="font-size:0.72rem; letter-spacing:0.12em; text-transform:uppercase; color:#C4B5FD; font-weight:700;">Enterprise Retail Intelligence</div>
-            </div>
-        </div>
-        <div style="color:#FFFFFF !important; font-size:1.72rem !important; font-weight:800 !important; line-height:1.25; margin:0 0 12px 0 !important;">
-            Unified Multi-Vendor Commerce, Inventory Control &amp; Analytics
-        </div>
-        <p style="color:#CBD5E1; font-size:0.95rem; line-height:1.55; margin-bottom:22px;">
-            Sign in with your role-protected workspace credentials to manage marketplace governance, real-time stock replenishment, customer cohorts, and AI recommendations.
-        </p>
-        <div class="ss-login-feature">
-            <div style="font-weight:700; color:#FFFFFF; font-size:0.92rem;">👑 Administrator Control Plane</div>
-            <div style="color:#94A3B8; font-size:0.82rem; margin-top:2px;">Vendor onboarding approvals, platform revenue margins, ETL data warehouse, and live system diagnostics.</div>
-        </div>
-        <div class="ss-login-feature">
-            <div style="font-weight:700; color:#FFFFFF; font-size:0.92rem;">🏢 Vendor Storefront Portal</div>
-            <div style="color:#94A3B8; font-size:0.82rem; margin-top:2px;">Tenant-isolated catalog, warehouse inventory alerts, settlement payouts, and approval status tracking.</div>
-        </div>
-        <div class="ss-login-feature">
-            <div style="font-weight:700; color:#FFFFFF; font-size:0.92rem;">👤 Customer Storefront &amp; Insights</div>
-            <div style="color:#94A3B8; font-size:0.82rem; margin-top:2px;">Approved marketplace catalog discovery, personalized hybrid recommendations, and order receipts.</div>
-        </div>
-        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:18px;">
-            <span class="ss-hero-pill">JWT + RBAC Security</span>
-            <span class="ss-hero-pill">PostgreSQL + FastAPI</span>
-            <span class="ss-hero-pill">MLflow &amp; Forecasting</span>
+            <div style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; color:#94A3B8; margin-top:2px;">{safe_sub}</div>
         </div>
     </div>
     """
@@ -555,7 +698,7 @@ def render_quick_tile_html(icon: str, title: str, subtitle: str) -> str:
         <div class="ss-icon-box">{html.escape(icon)}</div>
         <div>
             <div style="font-weight:700; font-size:0.9rem; color:#0F172A; line-height:1.2;">{html.escape(title)}</div>
-            <div style="font-size:0.78rem; color:#64748B; margin-top:2px;">{html.escape(subtitle)}</div>
+            <div style="font-size:0.8rem; color:#475569; margin-top:2px;">{html.escape(subtitle)}</div>
         </div>
     </div>
     """
@@ -568,13 +711,13 @@ def render_product_card_html(category: str, name: str, price: float, vendor_name
         <div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
                 <span class="sp-badge badge-sky">{html.escape(str(category or 'Retail'))}</span>
-                <span style="font-size:0.74rem; color:#047857; font-weight:600;">✓ {html.escape(badge_text)}</span>
+                <span style="font-size:0.76rem; color:#047857; font-weight:600;">✓ {html.escape(badge_text)}</span>
             </div>
             <div style="font-size:1.05rem; font-weight:700; color:#0F172A; line-height:1.3; margin-bottom:8px;">{html.escape(str(name))}</div>
         </div>
         <div style="border-top:1px solid #F1F5F9; padding-top:10px; display:flex; justify-content:space-between; align-items:baseline;">
             <span style="font-size:1.35rem; font-weight:800; color:#7C3AED;">₹{float(price):,.2f}</span>
-            <span style="font-size:0.78rem; color:#64748B;">Sold by <strong style="color:#334155;">{html.escape(str(vendor_name))}</strong></span>
+            <span style="font-size:0.78rem; color:#475569;">Sold by <strong style="color:#334155;">{html.escape(str(vendor_name))}</strong></span>
         </div>
     </div>
     """
@@ -599,9 +742,9 @@ def render_recommendation_card_html(
             </div>
             <div style="font-size:1.02rem; font-weight:700; color:#0F172A; margin-bottom:4px;">{html.escape(str(name))}</div>
             <div style="font-size:1.25rem; font-weight:800; color:#7C3AED; margin-bottom:6px;">₹{float(price):,.2f}</div>
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:0.78rem; color:#64748B; margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:0.78rem; color:#475569; margin-bottom:10px;">
                 <span>Vendor: <strong style="color:#334155;">{html.escape(str(vendor_name))}</strong></span>
-                <span class="sp-badge badge-sky" style="font-size:0.68rem;">{html.escape(str(rec_type))}</span>
+                <span class="sp-badge badge-sky">{html.escape(str(rec_type))}</span>
             </div>
         </div>
         <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px; font-size:0.8rem; color:#334155;">
