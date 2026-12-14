@@ -208,17 +208,17 @@ def test_01_admin_only_navigation_and_rbac(exec_ui_bridge):
     at_adm = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at_adm, adm, adm_tok)
     at_adm.run(timeout=60)
-    assert "💎 Executive BI" in at_adm.radio[0].options
+    assert "Executive BI" in at_adm.radio[0].options
 
     at_vend = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at_vend, vend, vend_tok)
     at_vend.run(timeout=60)
-    assert "💎 Executive BI" not in at_vend.radio[0].options
+    assert "Executive BI" not in at_vend.radio[0].options
 
     at_cust = AppTest.from_file(DASHBOARD_PATH)
     _set_session(at_cust, cust, cust_tok)
     at_cust.run(timeout=60)
-    assert "💎 Executive BI" not in at_cust.radio[0].options
+    assert "Executive BI" not in at_cust.radio[0].options
 
     # Direct RBAC guard verification inside Executive BI component
     at_guard = AppTest.from_string(
@@ -260,11 +260,15 @@ def test_02_executive_bi_api_integration_and_kpi_parity(exec_ui_bridge):
     assert any("/analytics/executive/trends" in u for u in exec_ui_bridge["urls"])
     assert any("/analytics/executive/vendors" in u for u in exec_ui_bridge["urls"])
 
-    metric_map = {m.label: m.value for m in at.metric}
-    assert metric_map["💰 Gross Merchandise Value (GMV)"] == f"₹{api_fin['gross_sales_gmv']:,.2f}"
-    assert metric_map["📈 Net Sales (After Discounts/Refunds)"] == f"₹{api_fin['net_sales']:,.2f}"
-    assert metric_map["💎 Gross Profit (Reported Items)"] == f"₹{api_fin['gross_profit_reported']:,.2f}"
-    assert metric_map["🧾 Average Order Value (AOV)"] == f"₹{api_fin['avg_order_value']:,.2f}"
+    all_md = "\n".join(m.value for m in at.markdown)
+    assert "Gross Merchandise Value (GMV)" in all_md
+    assert f"₹{api_fin['gross_sales_gmv']:,.2f}" in all_md
+    assert "Net Sales (After Discounts/Refunds)" in all_md
+    assert f"₹{api_fin['net_sales']:,.2f}" in all_md
+    assert "Gross Profit (Reported Items)" in all_md
+    assert f"₹{api_fin['gross_profit_reported']:,.2f}" in all_md
+    assert "Average Order Value (AOV)" in all_md
+    assert f"₹{api_fin['avg_order_value']:,.2f}" in all_md
     assert any("Partial Cost Coverage Notice" in i.value for i in at.info)
     assert len(at.dataframe) >= 2
     assert len(at.get("plotly_chart")) == 5
@@ -290,8 +294,9 @@ def test_03_date_filtering_granularity_and_empty_states(exec_ui_bridge):
     at.run(timeout=60)
 
     assert len(at.exception) == 0
-    metric_map = {m.label: m.value for m in at.metric}
-    assert metric_map["💰 Gross Merchandise Value (GMV)"] == "₹460.00"
+    all_md = "\n".join(m.value for m in at.markdown)
+    assert "Gross Merchandise Value (GMV)" in all_md
+    assert "₹460.00" in all_md
     assert any("start_date=2024-02-01" in u and "end_date=2024-02-29" in u for u in exec_ui_bridge["urls"])
     assert any("granularity=daily" in u for u in exec_ui_bridge["urls"])
 
@@ -322,8 +327,9 @@ def test_04_zero_cost_guardrail_and_api_error_handling(exec_ui_bridge, monkeypat
     at.radio[0].set_value("💎 Executive BI").run(timeout=60)
 
     assert len(at.exception) == 0
-    metric_map = {m.label: m.value for m in at.metric}
-    assert metric_map["💎 Gross Profit (Reported Items)"] == "N/A (No Cost Data)"
+    all_md = "\n".join(m.value for m in at.markdown)
+    assert "Gross Profit (Reported Items)" in all_md
+    assert "N/A (No Cost Data)" in all_md
     assert any("Incomplete Cost Coverage Guardrail" in w.value for w in at.warning)
 
     # Simulate backend 500 error on /analytics/executive/summary
