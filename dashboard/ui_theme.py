@@ -1,36 +1,34 @@
 """
-dashboard/ui_theme.py — ShopSense Enterprise UI Theme, Layout Components & Chart Styling.
+dashboard/ui_theme.py — ShopSense Enterprise Navy & Blue Theme, Layout Helpers & Chart Styling.
 
-Provides:
-  - Cool White SaaS canvas (#F8FAFC) with Midnight Navy sidebar (#111827),
-    Electric Violet primary accents (#8B5CF6), Sky Blue secondary accents (#38BDF8),
-    Emerald positive indicators (#10B981), and Amber warning indicators (#F59E0B).
-  - Consistent semantic CSS tokens, rounded cards, badges, KPI tiles, and hero banners.
-  - Coordinated light Plotly chart theme helper (`style_chart`).
+Consumes centralized design tokens (`dashboard/tokens.py`) and local Lucide SVG icons
+(`dashboard/icons.py`) to provide:
+  - Light canvas (#F8FAFC) with Enterprise Navy sidebar (#0F172A), Primary Blue (#2563EB),
+    Secondary Blue (#60A5FA), crisp white card surfaces (#FFFFFF), and semantic statuses.
+  - Inter typography with offline system fallbacks, 8px card radii, subtle shadows, and
+    4/8/12/16/24/32px spacing scale.
+  - Coordinated Plotly light-theme styling (`style_chart`) preserving existing caller compatibility.
 """
+
+from __future__ import annotations
 
 import html
 from typing import Iterable, Optional
 
-BRAND_PALETTE = [
-    "#8B5CF6",  # Electric Violet (Primary)
-    "#38BDF8",  # Sky Blue (Secondary)
-    "#10B981",  # Emerald (Positive)
-    "#6366F1",  # Indigo
-    "#F59E0B",  # Amber (Warning)
-    "#64748B",  # Cool Slate
-    "#111827",  # Midnight Navy
-]
+from dashboard.icons import LUCIDE_ICONS, render_icon_svg, resolve_icon_name
+from dashboard.tokens import (
+    CHART_CONTINUOUS_SCALE,
+    CHART_HEIGHT_MD,
+    CHART_HEIGHT_SM,
+    CHART_PALETTE,
+    FONT_SANS,
+    PALETTE,
+    get_css_variables_block,
+)
 
-BRAND_CONTINUOUS_SCALE = [
-    [0.0, "#E0F2FE"],
-    [0.45, "#38BDF8"],
-    [0.75, "#6366F1"],
-    [1.0, "#8B5CF6"],
-]
-
-CHART_HEIGHT_SM = 300
-CHART_HEIGHT_MD = 350
+# Public palette aliases preserved for backwards compatibility across callers.
+BRAND_PALETTE = CHART_PALETTE
+BRAND_CONTINUOUS_SCALE = CHART_CONTINUOUS_SCALE
 
 
 def style_chart(
@@ -40,7 +38,7 @@ def style_chart(
     title: Optional[str] = None,
     margin: Optional[dict] = None,
 ):
-    """Apply unified clean Cool White enterprise Plotly layout to any figure."""
+    """Apply unified ShopSense Enterprise Navy & Blue Plotly layout to any figure."""
     top_margin = 52
     leg = getattr(fig.layout, "legend", None)
     if getattr(leg, "orientation", None) == "h" and (getattr(leg, "y", None) or 0) >= 1.0:
@@ -48,20 +46,24 @@ def style_chart(
     layout_kwargs = dict(
         template="plotly_white",
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="#FFFFFF",
+        plot_bgcolor=PALETTE.surface,
         font=dict(
-            family="Plus Jakarta Sans, Inter, -apple-system, BlinkMacSystemFont, sans-serif",
-            color="#1E293B",
+            family=FONT_SANS,
+            color=PALETTE.text_primary,
             size=12,
         ),
-        hoverlabel=dict(bgcolor="#111827", font_color="#F8FAFC", bordercolor="#8B5CF6"),
+        hoverlabel=dict(
+            bgcolor=PALETTE.navy,
+            font_color=PALETTE.background,
+            bordercolor=PALETTE.primary,
+        ),
         margin=margin or dict(l=20, r=24, t=top_margin, b=30),
     )
     existing_title = getattr(getattr(fig.layout, "title", None), "text", None)
     if title is not None:
-        layout_kwargs["title"] = dict(text=title, font=dict(color="#0F172A", size=15))
+        layout_kwargs["title"] = dict(text=title, font=dict(color=PALETTE.text_primary, size=15))
     elif existing_title:
-        layout_kwargs["title_font"] = dict(color="#0F172A", size=15)
+        layout_kwargs["title_font"] = dict(color=PALETTE.text_primary, size=15)
     else:
         # Prevent Plotly.js from rendering literal "undefined" when title is unset
         layout_kwargs["title"] = dict(text="")
@@ -72,26 +74,27 @@ def style_chart(
 
     fig.update_layout(**layout_kwargs)
     fig.update_xaxes(
-        gridcolor="#F1F5F9",
-        linecolor="#E2E8F0",
-        tickfont=dict(color="#475569", size=11),
+        gridcolor=PALETTE.surface_subtle,
+        linecolor=PALETTE.border,
+        tickfont=dict(color=PALETTE.text_secondary, size=11),
         automargin=True,
     )
     fig.update_yaxes(
-        gridcolor="#F1F5F9",
-        linecolor="#E2E8F0",
-        tickfont=dict(color="#475569", size=11),
+        gridcolor=PALETTE.surface_subtle,
+        linecolor=PALETTE.border,
+        tickfont=dict(color=PALETTE.text_secondary, size=11),
         automargin=True,
     )
     return fig
 
 
 def get_global_css(authenticated: bool = True) -> str:
-    """Return global CSS for the Midnight Navy + Electric Violet + Sky Blue theme."""
+    """Return global CSS implementing the Enterprise Navy & Blue design system."""
     hide_sidebar_css = (
         """
         section[data-testid="stSidebar"],
-        [data-testid="collapsedControl"] {
+        [data-testid="collapsedControl"],
+        [data-testid="stExpandSidebarButton"] {
             display: none !important;
         }
         """
@@ -100,74 +103,94 @@ def get_global_css(authenticated: bool = True) -> str:
     )
 
     bg_rule = (
-        "background: radial-gradient(circle at top right, rgba(139, 92, 246, 0.11), transparent 46%), "
-        "radial-gradient(circle at bottom left, rgba(56, 189, 248, 0.11), transparent 46%), "
+        "background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.08), transparent 46%), "
+        "radial-gradient(circle at bottom left, rgba(96, 165, 250, 0.10), transparent 46%), "
         "var(--ss-canvas);"
         if not authenticated
         else "background-color: var(--ss-canvas);"
     )
 
+    auth_page_css = (
+        """
+        [data-testid="stMainBlockContainer"] div[data-testid="stForm"] {
+            background: transparent !important;
+            border: none !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+        }
+        [data-testid="stMainBlockContainer"] .stTabs [data-baseweb="tab-list"] {
+            gap: var(--ss-space-4);
+            border-bottom: 1px solid var(--ss-border);
+            margin-top: var(--ss-space-1);
+            margin-bottom: var(--ss-space-2);
+        }
+        [data-testid="stMainBlockContainer"] .stTabs [data-baseweb="tab"] {
+            padding: 8px 4px !important;
+            font-size: 0.86rem !important;
+        }
+        [data-testid="stMainBlockContainer"] .stCheckbox {
+            margin-top: -2px !important;
+            margin-bottom: 4px !important;
+        }
+        [data-testid="stMainBlockContainer"] .stCheckbox label p {
+            font-size: 0.8rem !important;
+            color: var(--ss-text-secondary) !important;
+            font-weight: 500 !important;
+        }
+        """
+        if not authenticated
+        else ""
+    )
+
     return f"""
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-    :root {{
-        --ss-navy: #111827;
-        --ss-navy-elev: #1E293B;
-        --ss-violet: #8B5CF6;
-        --ss-violet-hover: #7C3AED;
-        --ss-violet-active: #6D28D9;
-        --ss-violet-soft: #F5F3FF;
-        --ss-sky: #38BDF8;
-        --ss-sky-soft: #E0F2FE;
-        --ss-canvas: #F8FAFC;
-        --ss-surface: #FFFFFF;
-        --ss-emerald: #10B981;
-        --ss-amber: #F59E0B;
-        --ss-danger: #EF4444;
-        --ss-text-primary: #0F172A;
-        --ss-text-secondary: #334155;
-        --ss-text-muted: #475569;
-        --ss-text-subtle: #64748B;
-        --ss-border: #E2E8F0;
-        --ss-border-strong: #CBD5E1;
-        --ss-radius-sm: 8px;
-        --ss-radius-md: 12px;
-        --ss-radius-lg: 16px;
-        --ss-radius-pill: 999px;
-        --ss-shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.04);
-        --ss-shadow-md: 0 6px 18px rgba(15, 23, 42, 0.06);
-        --ss-shadow-hero: 0 10px 26px rgba(17, 24, 39, 0.14);
-    }}
+    {get_css_variables_block()}
 
     {hide_sidebar_css}
 
     html, body, [class*="css"], .stApp {{
-        font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+        font-family: var(--ss-font-sans) !important;
     }}
 
     .stApp {{
         {bg_rule}
         color: var(--ss-text-primary);
+        overflow-x: hidden;
     }}
 
-    /* Clean top header chrome */
+    /* Clean top bar while preserving sidebar collapse/expand controls */
     header[data-testid="stHeader"] {{
-        background-color: rgba(248, 250, 252, 0.9) !important;
+        background-color: rgba(248, 250, 252, 0.92) !important;
         backdrop-filter: blur(8px);
-        height: 3.1rem !important;
+        height: 3rem !important;
+        border-bottom: 1px solid rgba(226, 232, 240, 0.72);
+    }}
+    #MainMenu,
+    [data-testid="stMainMenu"],
+    [data-testid="stAppDeployButton"],
+    [data-testid="stToolbarActions"],
+    footer {{
+        display: none !important;
+        visibility: hidden !important;
     }}
 
     .block-container,
     [data-testid="stMainBlockContainer"] {{
-        padding-top: {'3.5rem' if not authenticated else '4.5rem'} !important;
-        padding-bottom: 2.5rem !important;
+        width: 100% !important;
+        padding-top: {'2.75rem' if not authenticated else '4.0rem'} !important;
+        padding-bottom: var(--ss-space-8) !important;
         max-width: 1460px !important;
+        container-type: inline-size;
+        container-name: ss-main;
     }}
 
-    /* ── Midnight Navy Sidebar (#111827) ─────────────────────────────────── */
+    {auth_page_css}
+
+    /* -- Enterprise Navy Sidebar (#0F172A) -------------------------------- */
     section[data-testid="stSidebar"] {{
-        background: linear-gradient(180deg, var(--ss-navy) 0%, var(--ss-text-primary) 100%) !important;
+        background-color: var(--ss-navy) !important;
         border-right: 1px solid var(--ss-navy-elev) !important;
     }}
     section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
@@ -177,95 +200,245 @@ def get_global_css(authenticated: bool = True) -> str:
     section[data-testid="stSidebar"] h2,
     section[data-testid="stSidebar"] h3,
     section[data-testid="stSidebar"] h4 {{
-        color: #E2E8F0;
+        color: var(--ss-text-on-navy);
     }}
     section[data-testid="stSidebar"] hr {{
         border-color: rgba(148, 163, 184, 0.18) !important;
-        margin: 0.85rem 0 !important;
+        margin: var(--ss-space-3) 0 !important;
     }}
     section[data-testid="stSidebar"] .stCaption,
     section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
-        color: #94A3B8 !important;
+        color: var(--ss-text-muted-navy) !important;
         font-size: 0.8rem !important;
     }}
     section[data-testid="stSidebar"] code,
     section[data-testid="stSidebar"] .stCaption code {{
-        background: rgba(139, 92, 246, 0.18) !important;
-        color: #DDD6FE !important;
-        border: 1px solid rgba(167, 139, 250, 0.36) !important;
-        border-radius: 6px !important;
+        background: rgba(37, 99, 235, 0.22) !important;
+        color: var(--ss-secondary-soft) !important;
+        border: 1px solid rgba(96, 165, 250, 0.42) !important;
+        border-radius: var(--ss-radius-sm) !important;
         padding: 2px 7px !important;
         font-size: 0.78rem !important;
+        font-family: var(--ss-font-mono) !important;
     }}
 
-    /* Sidebar Navigation Radio -> Pill Buttons */
+    /* Sidebar Navigation Radio -> Crisp Full-Width Enterprise Rows */
+    section[data-testid="stSidebar"] div[data-testid="stRadio"],
+    section[data-testid="stSidebar"] div[data-testid="stRadioGroup"],
+    section[data-testid="stSidebar"] div[role="radiogroup"] {{
+        width: 100% !important;
+        align-items: stretch !important;
+        gap: 3px !important;
+    }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label {{
+        width: 100% !important;
+        box-sizing: border-box !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 10px !important;
         background: transparent;
-        border: 1px solid transparent;
-        border-radius: var(--ss-radius-sm) !important;
-        padding: 8px 12px !important;
-        margin-bottom: 4px !important;
-        transition: all 0.16s ease;
+        border: 1px solid transparent !important;
+        border-radius: var(--ss-radius-card) !important;
+        padding: 7px var(--ss-space-3) !important;
+        margin: 0 !important;
+        transition: background-color 0.16s ease, border-color 0.16s ease;
         cursor: pointer;
     }}
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label > div:last-of-type {{
+        padding-left: 0 !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+    }}
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label p {{
+        font-size: 0.845rem !important;
+        line-height: 1.3 !important;
+        margin: 0 !important;
+        white-space: normal !important;
+    }}
+    /* Subtle 8px dot indicator instead of questionnaire circles (preserves native radio input & keyboard a11y) */
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label[data-baseweb="radio"] > div:first-of-type {{
+        width: 8px !important;
+        height: 8px !important;
+        min-width: 8px !important;
+        margin: 0 !important;
+        background-color: rgba(148, 163, 184, 0.36) !important;
+        border: 1px solid rgba(148, 163, 184, 0.56) !important;
+        box-shadow: none !important;
+        transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }}
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label[data-baseweb="radio"] > div:first-of-type > div {{
+        width: 4px !important;
+        height: 4px !important;
+        background-color: transparent !important;
+    }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {{
-        background: rgba(56, 189, 248, 0.12) !important;
-        border-color: rgba(56, 189, 248, 0.28) !important;
+        background: rgba(96, 165, 250, 0.12) !important;
+        border-color: rgba(96, 165, 250, 0.28) !important;
+    }}
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover > div:first-of-type {{
+        background-color: var(--ss-secondary) !important;
+        border-color: var(--ss-secondary-soft) !important;
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label[data-checked="true"],
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {{
-        background: linear-gradient(90deg, rgba(139, 92, 246, 0.28) 0%, rgba(56, 189, 248, 0.12) 100%) !important;
-        border: 1px solid rgba(139, 92, 246, 0.58) !important;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+        background: rgba(37, 99, 235, 0.25) !important;
+        border: 1px solid rgba(96, 165, 250, 0.52) !important;
+        box-shadow: inset 3px 0 0 var(--ss-secondary), 0 1px 4px rgba(0, 0, 0, 0.22);
+    }}
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) > div:first-of-type {{
+        background-color: var(--ss-secondary) !important;
+        border-color: var(--ss-secondary-soft) !important;
+        box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.24) !important;
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {{
-        color: #FFFFFF !important;
+        color: var(--ss-surface) !important;
         font-weight: 700 !important;
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:focus-visible) {{
-        outline: 2px solid var(--ss-sky) !important;
+        outline: 2px solid var(--ss-secondary) !important;
         outline-offset: 2px !important;
     }}
     section[data-testid="stSidebar"] div[role="radiogroup"] input[type="radio"] {{
-        accent-color: var(--ss-violet) !important;
+        accent-color: var(--ss-primary) !important;
     }}
     section[data-testid="stSidebar"] .stButton > button {{
         background: rgba(255, 255, 255, 0.08) !important;
         color: var(--ss-canvas) !important;
-        border: 1px solid rgba(148, 163, 184, 0.32) !important;
+        border: 1px solid rgba(148, 163, 184, 0.34) !important;
         box-shadow: none !important;
     }}
     section[data-testid="stSidebar"] .stButton > button:hover:not(:disabled) {{
-        background: rgba(139, 92, 246, 0.28) !important;
-        border-color: var(--ss-violet) !important;
-        color: #FFFFFF !important;
+        background: rgba(37, 99, 235, 0.26) !important;
+        border-color: var(--ss-secondary) !important;
+        color: var(--ss-surface) !important;
     }}
     section[data-testid="stSidebar"] .stButton > button:focus-visible,
     section[data-testid="stSidebar"] a:focus-visible {{
-        outline: 2px solid var(--ss-sky) !important;
+        outline: 2px solid var(--ss-secondary) !important;
         outline-offset: 2px !important;
     }}
 
-    /* ── Typography ──────────────────────────────────────────────────────── */
+    /* Sidebar Shell Helpers */
+    .ss-sidebar-section-header {{
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: var(--ss-space-2);
+        margin-bottom: var(--ss-space-2);
+        padding: 0 var(--ss-space-1);
+    }}
+    .ss-sidebar-section-lbl {{
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--ss-text-muted-navy);
+    }}
+    .ss-sidebar-role-badge {{
+        background: rgba(37, 99, 235, 0.22);
+        color: var(--ss-secondary-soft);
+        border: 1px solid rgba(96, 165, 250, 0.44);
+        border-radius: var(--ss-radius-sm);
+        padding: 2px var(--ss-space-2);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+    }}
+    .ss-sidebar-status {{
+        display: flex;
+        align-items: center;
+        gap: var(--ss-space-2);
+        font-size: 0.78rem;
+        font-weight: 500;
+        color: var(--ss-text-on-navy);
+        padding: var(--ss-space-1) var(--ss-space-1) var(--ss-space-2) var(--ss-space-1);
+    }}
+    .ss-sidebar-links {{
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: var(--ss-space-1);
+        padding: 0 var(--ss-space-1);
+    }}
+    .ss-sidebar-links a {{
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.78rem;
+        font-weight: 500;
+        color: var(--ss-secondary);
+        text-decoration: none;
+        transition: color 0.14s ease;
+    }}
+    .ss-sidebar-links a:hover {{
+        color: var(--ss-surface);
+        text-decoration: underline;
+    }}
+    .ss-sidebar-account {{
+        background: rgba(30, 41, 59, 0.75);
+        border: 1px solid var(--ss-navy-border);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-2) var(--ss-space-3);
+        margin-bottom: var(--ss-space-3);
+    }}
+    .ss-sidebar-account-row {{
+        display: flex;
+        align-items: flex-start;
+        gap: var(--ss-space-2);
+    }}
+    .ss-sidebar-account-icon {{
+        margin-top: 2px;
+        display: inline-flex;
+        flex-shrink: 0;
+    }}
+    .ss-sidebar-account-email {{
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--ss-surface);
+        line-height: 1.25;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 195px;
+    }}
+    .ss-sidebar-account-meta {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 3px;
+        font-size: 0.73rem;
+        color: var(--ss-text-muted-navy);
+    }}
+    .ss-sidebar-scope-pill {{
+        background: rgba(37, 99, 235, 0.22);
+        color: var(--ss-secondary-soft);
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: var(--ss-radius-sm);
+        padding: 1px 6px;
+        font-size: 0.7rem;
+        font-weight: 600;
+    }}
+
+    /* -- Typography ------------------------------------------------------- */
     h1, h2, h3, h4, h5 {{
         color: var(--ss-text-primary) !important;
         letter-spacing: -0.02em;
     }}
     .ss-hero h2 {{
-        color: #FFFFFF !important;
+        color: var(--ss-surface) !important;
     }}
 
-    /* ── Cards, Hero & Metric Tiles ──────────────────────────────────────── */
+    /* -- Cards, Hero & Metric Tiles (8px Radii, #E2E8F0 Borders) ---------- */
     .sp-card,
     div[data-testid="stVerticalBlockBorderWrapper"] {{
         background-color: var(--ss-surface);
         border: 1px solid var(--ss-border);
-        border-radius: var(--ss-radius-md);
+        border-radius: var(--ss-radius-card);
         box-shadow: var(--ss-shadow-sm);
     }}
     .sp-card {{
-        padding: 18px 20px;
-        margin-bottom: 14px;
+        padding: var(--ss-space-4) var(--ss-space-6);
+        margin-bottom: var(--ss-space-4);
         transition: box-shadow 0.18s ease, border-color 0.18s ease;
     }}
     .sp-card:hover {{
@@ -273,67 +446,67 @@ def get_global_css(authenticated: bool = True) -> str:
         border-color: var(--ss-border-strong);
     }}
     .sp-card-title {{
-        font-size: 0.76rem;
+        font-size: 0.75rem;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        color: var(--ss-text-subtle);
-        margin-bottom: 6px;
+        color: var(--ss-text-secondary);
+        margin-bottom: var(--ss-space-1);
     }}
     .sp-card-sub {{
         font-size: 0.82rem;
         color: var(--ss-text-muted);
-        margin-top: 6px;
+        margin-top: var(--ss-space-2);
     }}
 
-    /* Midnight Navy + Subtle Violet Hero Banner */
+    /* Enterprise Navy + Cobalt Hero Banner */
     .ss-hero {{
-        background: linear-gradient(135deg, var(--ss-navy) 0%, var(--ss-navy-elev) 58%, #2E1065 100%);
-        border: 1px solid #312E81;
-        border-radius: var(--ss-radius-lg);
-        padding: 26px 28px;
-        margin-bottom: 18px;
-        color: #FFFFFF;
+        background: linear-gradient(135deg, var(--ss-navy) 0%, var(--ss-navy-elev) 64%, #1E3A8A 100%);
+        border: 1px solid var(--ss-navy-border);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-6);
+        margin-bottom: var(--ss-space-4);
+        color: var(--ss-surface);
         box-shadow: var(--ss-shadow-hero);
     }}
     .ss-hero-tag {{
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        background: rgba(139, 92, 246, 0.22);
-        border: 1px solid rgba(167, 139, 250, 0.42);
-        color: #DDD6FE;
+        gap: var(--ss-space-2);
+        background: rgba(37, 99, 235, 0.24);
+        border: 1px solid rgba(96, 165, 250, 0.44);
+        color: var(--ss-secondary-soft);
         font-size: 0.78rem;
         font-weight: 600;
-        padding: 4px 12px;
+        padding: var(--ss-space-1) var(--ss-space-3);
         border-radius: var(--ss-radius-pill);
-        margin-bottom: 12px;
+        margin-bottom: var(--ss-space-3);
     }}
     .ss-hero h2 {{
-        color: #FFFFFF !important;
-        font-size: 1.65rem !important;
+        color: var(--ss-surface) !important;
+        font-size: 1.625rem !important;
         font-weight: 800 !important;
-        margin: 0 0 8px 0 !important;
+        margin: 0 0 var(--ss-space-2) 0 !important;
     }}
     .ss-hero p {{
-        color: #CBD5E1;
+        color: var(--ss-text-on-navy);
         font-size: 0.94rem;
         line-height: 1.5;
-        margin: 0 0 14px 0;
+        margin: 0 0 var(--ss-space-4) 0;
         max-width: 780px;
     }}
     .ss-hero-pills {{
         display: flex;
         flex-wrap: wrap;
-        gap: 8px;
+        gap: var(--ss-space-2);
     }}
     .ss-hero-pill {{
-        background: rgba(56, 189, 248, 0.12);
-        border: 1px solid rgba(56, 189, 248, 0.32);
-        color: var(--ss-sky-soft);
+        background: rgba(96, 165, 250, 0.14);
+        border: 1px solid rgba(96, 165, 250, 0.36);
+        color: var(--ss-primary-soft);
         font-size: 0.78rem;
         font-weight: 600;
-        padding: 5px 12px;
+        padding: 4px var(--ss-space-3);
         border-radius: var(--ss-radius-pill);
     }}
 
@@ -341,35 +514,468 @@ def get_global_css(authenticated: bool = True) -> str:
     .ss-quick-tile {{
         background: var(--ss-surface);
         border: 1px solid var(--ss-border);
-        border-radius: var(--ss-radius-md);
-        padding: 12px 14px;
-        min-height: 78px;
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-3) var(--ss-space-4);
+        min-height: 76px;
+        height: 100%;
         display: flex;
         align-items: center;
-        gap: 12px;
-        margin-bottom: 8px;
+        gap: var(--ss-space-3);
+        margin-bottom: var(--ss-space-2);
         box-shadow: var(--ss-shadow-sm);
+        transition: box-shadow 0.16s ease, border-color 0.16s ease;
+    }}
+    .ss-quick-tile:hover {{
+        box-shadow: var(--ss-shadow-md);
+        border-color: var(--ss-border-strong);
+    }}
+    .ss-quick-body {{
+        flex: 1 1 auto;
+        min-width: 0;
+    }}
+    .ss-quick-top {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--ss-space-2);
+        flex-wrap: wrap;
+    }}
+    .ss-quick-title {{
+        font-weight: 700;
+        font-size: 0.9rem;
+        color: var(--ss-text-primary);
+        line-height: 1.25;
+    }}
+    .ss-quick-sub {{
+        font-size: 0.8rem;
+        color: var(--ss-text-secondary);
+        margin-top: 2px;
+        line-height: 1.35;
     }}
     .ss-icon-box {{
         width: 38px;
         height: 38px;
-        border-radius: var(--ss-radius-sm);
-        background: var(--ss-violet-soft);
-        color: var(--ss-violet-hover);
+        border-radius: var(--ss-radius-card);
+        background: var(--ss-primary-soft);
+        color: var(--ss-primary);
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 1.15rem;
+        font-size: 1rem;
+        font-weight: 700;
         flex-shrink: 0;
-        border: 1px solid #DDD6FE;
+        border: 1px solid var(--ss-primary-border);
     }}
 
-    /* Native Metric Styling */
+    /* Compact Enterprise Page Header & Section Header */
+    .ss-page-header {{
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-4) var(--ss-space-6);
+        margin-bottom: var(--ss-space-4);
+        box-shadow: var(--ss-shadow-xs);
+    }}
+    .ss-page-header-main {{
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ss-space-3);
+    }}
+    .ss-page-header-id {{
+        display: flex;
+        align-items: flex-start;
+        gap: var(--ss-space-3);
+        min-width: 0;
+        flex: 1 1 320px;
+    }}
+    .ss-page-header-icon {{
+        margin-top: 2px;
+    }}
+    .ss-page-header-eyebrow {{
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ss-primary);
+        margin-bottom: 2px;
+    }}
+    .ss-page-header-title {{
+        margin: 0 !important;
+        font-size: 1.35rem !important;
+        font-weight: 800 !important;
+        line-height: 1.2 !important;
+        color: var(--ss-text-primary) !important;
+    }}
+    .ss-page-header-sub {{
+        margin: 4px 0 0 0;
+        font-size: 0.85rem;
+        color: var(--ss-text-secondary);
+        line-height: 1.45;
+    }}
+    .ss-page-header-pills {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--ss-space-2);
+    }}
+    .ss-meta-chip {{
+        background: var(--ss-canvas);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-pill);
+        padding: 3px 10px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--ss-text-body);
+        white-space: nowrap;
+    }}
+    .ss-section-header {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ss-space-2);
+        padding-bottom: var(--ss-space-2);
+        margin: var(--ss-space-4) 0 var(--ss-space-3) 0;
+        border-bottom: 1px solid var(--ss-border);
+    }}
+    .ss-section-header-left {{
+        display: flex;
+        align-items: center;
+        gap: var(--ss-space-2);
+        min-width: 0;
+    }}
+    .ss-section-header-icon {{
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }}
+    .ss-section-header-title {{
+        margin: 0 !important;
+        font-size: 1.05rem !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        color: var(--ss-text-primary) !important;
+    }}
+    .ss-section-header-sub {{
+        font-size: 0.8rem;
+        color: var(--ss-text-secondary);
+        margin-top: 2px;
+    }}
+
+    /* Enterprise KPI Cards & Responsive Grid Architecture */
+    .ss-responsive-grid {{
+        display: grid;
+        grid-template-columns: repeat(var(--ss-cols-desktop, 4), minmax(0, 1fr));
+        gap: var(--ss-space-3);
+        width: 100%;
+        margin-bottom: var(--ss-space-4);
+    }}
+    .ss-grid-item {{
+        min-width: 0;
+    }}
+    .ss-kpi-card {{
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-4);
+        box-shadow: var(--ss-shadow-sm);
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: var(--ss-space-2);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }}
+    .ss-kpi-card:hover {{
+        border-color: var(--ss-border-strong);
+        box-shadow: var(--ss-shadow-md);
+    }}
+    .ss-kpi-head {{
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--ss-space-2);
+    }}
+    .ss-kpi-label {{
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--ss-text-secondary);
+        line-height: 1.3;
+    }}
+    .ss-kpi-icon {{
+        width: 28px;
+        height: 28px;
+        border-radius: var(--ss-radius-sm);
+        background: var(--ss-primary-soft);
+        border: 1px solid var(--ss-primary-border);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }}
+    .ss-kpi-value {{
+        font-size: clamp(1.25rem, 1.55vw, 1.6rem);
+        font-weight: 800;
+        color: var(--ss-text-primary);
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+        overflow-wrap: break-word;
+    }}
+    .ss-kpi-foot {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 20px;
+    }}
+    .ss-kpi-caption {{
+        font-size: 0.78rem;
+        color: var(--ss-text-secondary);
+        line-height: 1.3;
+    }}
+
+    /* Panel Headers (Chart & Table Containers), Empty States & Callout Panels */
+    .ss-panel-header {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ss-space-2);
+        padding-bottom: var(--ss-space-2);
+        margin-bottom: var(--ss-space-2);
+        border-bottom: 1px solid var(--ss-border);
+    }}
+    .ss-panel-header-left {{
+        display: flex;
+        align-items: center;
+        gap: var(--ss-space-2);
+        min-width: 0;
+    }}
+    .ss-panel-icon {{
+        width: 30px;
+        height: 30px;
+        border-radius: var(--ss-radius-sm);
+        background: var(--ss-primary-soft);
+        border: 1px solid var(--ss-primary-border);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }}
+    .ss-panel-title {{
+        font-size: 0.94rem;
+        font-weight: 700;
+        color: var(--ss-text-primary);
+        line-height: 1.25;
+    }}
+    .ss-panel-sub {{
+        font-size: 0.78rem;
+        color: var(--ss-text-secondary);
+        margin-top: 1px;
+    }}
+    .ss-empty-state {{
+        background: var(--ss-surface);
+        border: 1px dashed var(--ss-border-strong);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-6) var(--ss-space-4);
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--ss-space-2);
+        margin-bottom: var(--ss-space-4);
+    }}
+    .ss-empty-icon {{
+        width: 44px;
+        height: 44px;
+        border-radius: var(--ss-radius-card);
+        background: var(--ss-surface-subtle);
+        border: 1px solid var(--ss-border);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }}
+    .ss-empty-title {{
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--ss-text-primary);
+    }}
+    .ss-empty-msg {{
+        font-size: 0.83rem;
+        color: var(--ss-text-secondary);
+        max-width: 480px;
+        margin: 0;
+        line-height: 1.45;
+    }}
+    .ss-empty-badge {{
+        margin-top: var(--ss-space-1);
+    }}
+    .ss-callout {{
+        display: flex;
+        align-items: flex-start;
+        gap: var(--ss-space-3);
+        border: 1px solid var(--ss-border);
+        border-left-width: 3px;
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-3) var(--ss-space-4);
+        margin-bottom: var(--ss-space-3);
+        box-shadow: var(--ss-shadow-xs);
+    }}
+    .ss-callout-icon {{
+        margin-top: 1px;
+        flex-shrink: 0;
+    }}
+    .ss-callout-body {{
+        min-width: 0;
+    }}
+    .ss-callout-title {{
+        font-size: 0.86rem;
+        font-weight: 700;
+        line-height: 1.3;
+        margin-bottom: 2px;
+    }}
+    .ss-callout-msg {{
+        font-size: 0.82rem;
+        color: var(--ss-text-body);
+        line-height: 1.45;
+    }}
+
+    /* Enterprise Customer Storefront & Recommendation Cards */
+    .ss-product-card {{
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-4);
+        box-shadow: var(--ss-shadow-sm);
+        height: 100%;
+        min-height: 184px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: var(--ss-space-3);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }}
+    .ss-product-card:hover {{
+        border-color: var(--ss-primary-border);
+        box-shadow: var(--ss-shadow-md);
+    }}
+    .ss-product-card-top {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ss-space-2);
+        margin-bottom: var(--ss-space-2);
+    }}
+    .ss-product-verified {{
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: var(--ss-success);
+        white-space: nowrap;
+    }}
+    .ss-product-title {{
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: var(--ss-text-primary);
+        line-height: 1.35;
+        overflow-wrap: break-word;
+    }}
+    .ss-product-foot {{
+        border-top: 1px solid var(--ss-border);
+        padding-top: var(--ss-space-3);
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ss-space-2);
+    }}
+    .ss-product-price-label {{
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--ss-text-secondary);
+        margin-bottom: 2px;
+    }}
+    .ss-product-price {{
+        font-size: 1.32rem;
+        font-weight: 800;
+        color: var(--ss-primary);
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+    }}
+    .ss-product-seller {{
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.76rem;
+        color: var(--ss-text-secondary);
+        background: var(--ss-surface-subtle);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-sm);
+        padding: 3px 8px;
+        max-width: 100%;
+    }}
+    .ss-product-seller strong {{
+        color: var(--ss-text-body);
+        font-weight: 600;
+    }}
+
+    .ss-rec-card {{
+        background: var(--ss-surface);
+        border: 1px solid var(--ss-border);
+        border-top: 3px solid var(--ss-primary);
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-4);
+        box-shadow: var(--ss-shadow-sm);
+        height: 100%;
+        min-height: 224px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: var(--ss-space-3);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }}
+    .ss-rec-card:hover {{
+        border-color: var(--ss-border-strong);
+        box-shadow: var(--ss-shadow-md);
+    }}
+    .ss-rec-meta {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--ss-space-2);
+        font-size: 0.78rem;
+        color: var(--ss-text-secondary);
+        margin-top: 6px;
+    }}
+    .ss-rec-rationale {{
+        background: var(--ss-background);
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-sm);
+        padding: 8px 10px;
+        font-size: 0.79rem;
+        color: var(--ss-text-body);
+        line-height: 1.42;
+    }}
+
+    /* Native Metric Cards */
     div[data-testid="stMetric"] {{
         background-color: var(--ss-surface);
         border: 1px solid var(--ss-border);
-        border-radius: var(--ss-radius-md);
-        padding: 14px 14px;
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-4);
         box-shadow: var(--ss-shadow-sm);
         height: 100%;
     }}
@@ -377,7 +983,7 @@ def get_global_css(authenticated: bool = True) -> str:
     div[data-testid="stMetric"] [data-testid="stMetricLabel"] p,
     div[data-testid="stMetric"] [data-testid="stMetricLabel"] div,
     div[data-testid="stMetric"] [data-testid="stMetricLabel"] * {{
-        color: var(--ss-text-subtle) !important;
+        color: var(--ss-text-secondary) !important;
         font-weight: 700 !important;
         font-size: 0.74rem !important;
         text-transform: uppercase;
@@ -412,13 +1018,13 @@ def get_global_css(authenticated: bool = True) -> str:
     div[data-testid="stMetric"] [data-testid="stMetricDelta"] {{
         display: inline-flex !important;
         align-items: center !important;
-        gap: 4px !important;
+        gap: var(--ss-space-1) !important;
         white-space: normal !important;
         height: auto !important;
         width: fit-content !important;
         max-width: 100% !important;
         border-radius: var(--ss-radius-sm) !important;
-        padding: 3px 8px !important;
+        padding: 3px var(--ss-space-2) !important;
         font-size: clamp(0.72rem, 0.85vw, 0.82rem) !important;
         line-height: 1.3 !important;
         flex-shrink: 1 !important;
@@ -439,7 +1045,7 @@ def get_global_css(authenticated: bool = True) -> str:
         flex: 0 1 auto !important;
     }}
 
-    /* Status & Header Pills (compact inline by default; full width only in header columns) */
+    /* Status & Header Pills */
     .ss-pill {{
         display: inline-flex;
         align-items: center;
@@ -450,41 +1056,123 @@ def get_global_css(authenticated: bool = True) -> str:
         background: var(--ss-surface);
         border: 1px solid var(--ss-border);
         border-radius: var(--ss-radius-pill);
-        padding: 6px 12px;
+        padding: 6px var(--ss-space-3);
         font-size: 0.8rem;
         font-weight: 600;
-        color: var(--ss-text-secondary);
-        box-shadow: var(--ss-shadow-sm);
+        color: var(--ss-text-body);
+        box-shadow: var(--ss-shadow-xs);
     }}
     .ss-header-pill {{
         width: 100%;
     }}
     .ss-pill-online {{
-        background: #ECFDF5;
-        border-color: #A7F3D0;
-        color: #047857;
+        background: var(--ss-success-bg);
+        border-color: var(--ss-success-border);
+        color: var(--ss-success);
     }}
     .ss-pill-offline {{
-        background: #FEF3C7;
-        border-color: #FDE68A;
-        color: #B45309;
+        background: var(--ss-warning-bg);
+        border-color: var(--ss-warning-border);
+        color: var(--ss-warning);
     }}
     .ss-user-chip {{
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 10px;
+        gap: var(--ss-space-2);
         background: var(--ss-surface);
         border: 1px solid var(--ss-border);
         border-radius: var(--ss-radius-pill);
-        padding: 4px 14px 4px 6px;
-        box-shadow: var(--ss-shadow-sm);
+        padding: var(--ss-space-1) var(--ss-space-3) var(--ss-space-1) 6px;
+        box-shadow: var(--ss-shadow-xs);
+        flex-shrink: 0;
+    }}
+    .ss-user-chip-name {{
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: var(--ss-text-primary);
+        white-space: nowrap;
+    }}
+    .ss-user-chip-role {{
+        font-size: 0.72rem;
+        color: var(--ss-text-secondary);
+        white-space: nowrap;
+    }}
+    .ss-top-utility-strip {{
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 6px;
+        width: 100%;
+    }}
+    .ss-auth-header {{
+        padding-bottom: 14px;
+        margin-bottom: 4px;
+        border-bottom: 1px solid var(--ss-border);
+    }}
+    .ss-auth-header-top {{
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: var(--ss-space-3);
+    }}
+    .ss-auth-brand {{
+        display: flex;
+        align-items: center;
+        gap: var(--ss-space-3);
+    }}
+    .ss-auth-brand-mark {{
+        width: 40px;
+        height: 40px;
+        border-radius: var(--ss-radius-card);
+        background: linear-gradient(135deg, var(--ss-primary) 0%, var(--ss-navy) 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 3px 10px rgba(37, 99, 235, 0.24);
+        flex-shrink: 0;
+    }}
+    .ss-auth-eyebrow {{
+        margin-bottom: 2px !important;
+    }}
+    .ss-auth-title {{
+        margin: 0 !important;
+        font-size: 1.375rem !important;
+        font-weight: 800 !important;
+        color: var(--ss-text-primary) !important;
+        line-height: 1.15 !important;
+    }}
+    .ss-auth-subtitle {{
+        margin: 10px 0 0 0;
+        font-size: 0.84rem;
+        color: var(--ss-text-secondary);
+        line-height: 1.45;
+    }}
+    .ss-popover-alert-list {{
+        display: flex;
+        flex-direction: column;
+        gap: var(--ss-space-2);
+    }}
+    .ss-popover-alert {{
+        display: flex;
+        align-items: flex-start;
+        gap: var(--ss-space-2);
+        font-size: 0.82rem;
+        color: var(--ss-text-body);
+        line-height: 1.4;
+    }}
+    .ss-popover-clear {{
+        color: var(--ss-success);
+        font-weight: 600;
+        align-items: center;
     }}
     .ss-avatar {{
         width: 30px;
         height: 30px;
         border-radius: var(--ss-radius-pill);
-        background: linear-gradient(135deg, var(--ss-violet) 0%, var(--ss-sky) 100%);
-        color: #FFFFFF;
+        background: linear-gradient(135deg, var(--ss-primary) 0%, var(--ss-navy) 100%);
+        color: var(--ss-surface);
         font-weight: 700;
         font-size: 0.78rem;
         display: flex;
@@ -495,16 +1183,19 @@ def get_global_css(authenticated: bool = True) -> str:
 
     /* Inline code polish on light canvas */
     .stApp code {{
-        background: var(--ss-violet-soft);
-        color: var(--ss-violet-active);
-        border-radius: 6px;
+        background: var(--ss-primary-soft);
+        color: var(--ss-primary-hover);
+        border-radius: var(--ss-radius-sm);
         padding: 1px 6px;
         font-weight: 600;
+        font-family: var(--ss-font-mono) !important;
     }}
 
-    /* Status Badges (Emerald, Amber, Violet, Sky) */
+    /* Semantic Status Badges (WCAG AA Contrast Verified) */
     .sp-badge {{
-        display: inline-block;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--ss-space-1);
         padding: 3px 10px;
         border-radius: var(--ss-radius-pill);
         font-size: 0.75rem;
@@ -513,38 +1204,70 @@ def get_global_css(authenticated: bool = True) -> str:
         letter-spacing: 0.02em;
         white-space: nowrap !important;
     }}
-    .badge-healthy {{ background-color: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }}
-    .badge-warning {{ background-color: #FEF3C7; color: #B45309; border: 1px solid #FCD34D; }}
-    .badge-critical {{ background-color: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; }}
-    .badge-violet {{ background-color: #EDE9FE; color: #6D28D9; border: 1px solid #C4B5FD; }}
-    .badge-sky {{ background-color: var(--ss-sky-soft); color: #0369A1; border: 1px solid #7DD3FC; }}
+    .badge-healthy {{
+        background-color: var(--ss-success-bg);
+        color: var(--ss-success);
+        border: 1px solid var(--ss-success-border);
+    }}
+    .badge-warning {{
+        background-color: var(--ss-warning-bg);
+        color: var(--ss-warning);
+        border: 1px solid var(--ss-warning-border);
+    }}
+    .badge-critical {{
+        background-color: var(--ss-error-bg);
+        color: var(--ss-error-text);
+        border: 1px solid var(--ss-error-border);
+    }}
+    .badge-primary,
+    .badge-violet {{
+        background-color: var(--ss-primary-soft);
+        color: var(--ss-primary-hover);
+        border: 1px solid var(--ss-primary-border);
+    }}
+    .badge-sky {{
+        background-color: var(--ss-info-bg);
+        color: var(--ss-info-text);
+        border: 1px solid var(--ss-info-border);
+    }}
+    .badge-neutral {{
+        background-color: var(--ss-surface-subtle);
+        color: var(--ss-text-secondary);
+        border: 1px solid var(--ss-border-strong);
+    }}
+    .sp-badge-sm {{
+        padding: 2px 8px;
+        font-size: 0.7rem;
+        line-height: 1.3;
+    }}
 
-    /* ── Button Hierarchy: Primary (Violet) vs Secondary / Download (Cool White) ── */
+    /* -- Button Hierarchy: Primary (#2563EB) vs Secondary (#FFFFFF) -------- */
     .stButton > button,
     div[data-testid="stFormSubmitButton"] > button,
     div[data-testid="stDownloadButton"] > button {{
-        border-radius: var(--ss-radius-sm) !important;
+        border-radius: var(--ss-radius-card) !important;
         font-weight: 600 !important;
-        padding: 0.5rem 1.05rem !important;
-        transition: all 0.18s ease-in-out !important;
+        padding: var(--ss-space-2) var(--ss-space-4) !important;
+        transition: all 0.16s ease-in-out !important;
     }}
     .stButton > button[kind="primary"],
     .stButton > button[data-testid="stBaseButton-primary"],
     .stButton > button[data-testid="baseButton-primary"],
     div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"],
     div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primaryFormSubmit"] {{
-        background: linear-gradient(135deg, var(--ss-violet) 0%, var(--ss-violet-hover) 100%) !important;
-        color: #FFFFFF !important;
-        border: 1px solid var(--ss-violet-hover) !important;
-        box-shadow: 0 2px 6px rgba(139, 92, 246, 0.24) !important;
+        background: var(--ss-primary) !important;
+        color: var(--ss-surface) !important;
+        border: 1px solid var(--ss-primary-hover) !important;
+        box-shadow: 0 1px 3px rgba(37, 99, 235, 0.24) !important;
     }}
     .stButton > button[kind="primary"]:hover:not(:disabled),
     .stButton > button[data-testid="stBaseButton-primary"]:hover:not(:disabled),
     .stButton > button[data-testid="baseButton-primary"]:hover:not(:disabled),
     div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"]:hover:not(:disabled),
     div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primaryFormSubmit"]:hover:not(:disabled) {{
-        background: linear-gradient(135deg, var(--ss-violet-hover) 0%, var(--ss-violet-active) 100%) !important;
-        box-shadow: 0 4px 14px rgba(139, 92, 246, 0.36) !important;
+        background: var(--ss-primary-hover) !important;
+        border-color: var(--ss-primary-active) !important;
+        box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28) !important;
         transform: translateY(-1px);
     }}
 
@@ -557,7 +1280,7 @@ def get_global_css(authenticated: bool = True) -> str:
         background: var(--ss-surface) !important;
         color: var(--ss-navy) !important;
         border: 1px solid var(--ss-border-strong) !important;
-        box-shadow: var(--ss-shadow-sm) !important;
+        box-shadow: var(--ss-shadow-xs) !important;
     }}
     .stButton > button[kind="secondary"]:hover:not(:disabled),
     .stButton > button[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
@@ -565,9 +1288,9 @@ def get_global_css(authenticated: bool = True) -> str:
     div[data-testid="stFormSubmitButton"] > button[kind="secondaryFormSubmit"]:hover:not(:disabled),
     div[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-secondaryFormSubmit"]:hover:not(:disabled),
     div[data-testid="stDownloadButton"] > button:hover:not(:disabled) {{
-        background: var(--ss-violet-soft) !important;
-        border-color: var(--ss-violet) !important;
-        color: var(--ss-violet-active) !important;
+        background: var(--ss-primary-soft) !important;
+        border-color: var(--ss-primary) !important;
+        color: var(--ss-primary-hover) !important;
         transform: translateY(-1px);
     }}
 
@@ -575,7 +1298,7 @@ def get_global_css(authenticated: bool = True) -> str:
     div[data-testid="stFormSubmitButton"] > button:disabled,
     div[data-testid="stDownloadButton"] > button:disabled {{
         background: var(--ss-border) !important;
-        color: var(--ss-text-secondary) !important;
+        color: var(--ss-text-body) !important;
         border: 1px solid var(--ss-border-strong) !important;
         box-shadow: none !important;
         opacity: 1 !important;
@@ -583,19 +1306,24 @@ def get_global_css(authenticated: bool = True) -> str:
         cursor: not-allowed !important;
     }}
 
-    /* Form, Input, Tabs & Keyboard Accessibility Focus Rings */
+    /* Form, Input, Tabs, Tables & Focus Accessibility */
     div[data-testid="stForm"] {{
         background-color: var(--ss-surface);
         border: 1px solid var(--ss-border);
-        border-radius: var(--ss-radius-md);
-        padding: 20px;
+        border-radius: var(--ss-radius-card);
+        padding: var(--ss-space-6);
         box-shadow: var(--ss-shadow-sm);
+    }}
+    div[data-baseweb="input"],
+    div[data-baseweb="textarea"],
+    div[data-baseweb="select"] > div {{
+        border-radius: var(--ss-radius-card) !important;
     }}
     div[data-baseweb="input"]:focus-within,
     div[data-baseweb="textarea"]:focus-within,
     div[data-baseweb="select"] > div:focus-within {{
-        border-color: var(--ss-violet) !important;
-        box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.16) !important;
+        border-color: var(--ss-primary) !important;
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16) !important;
     }}
     .stButton > button:focus-visible,
     div[data-testid="stFormSubmitButton"] > button:focus-visible,
@@ -605,57 +1333,148 @@ def get_global_css(authenticated: bool = True) -> str:
     input:focus-visible,
     textarea:focus-visible,
     a:focus-visible {{
-        outline: 2px solid var(--ss-violet) !important;
+        outline: 2px solid var(--ss-primary) !important;
         outline-offset: 2px !important;
     }}
     button[data-baseweb="tab"] {{
         font-weight: 600 !important;
-        color: var(--ss-text-muted) !important;
+        color: var(--ss-text-secondary) !important;
     }}
     button[data-baseweb="tab"][aria-selected="true"] {{
-        color: var(--ss-violet-hover) !important;
+        color: var(--ss-primary-hover) !important;
     }}
     div[data-baseweb="tab-highlight"] {{
-        background-color: var(--ss-violet) !important;
+        background-color: var(--ss-primary) !important;
+    }}
+    div[data-testid="stDataFrame"] {{
+        border: 1px solid var(--ss-border);
+        border-radius: var(--ss-radius-card);
+        overflow: hidden;
+        box-shadow: var(--ss-shadow-xs);
     }}
 
-    /* ── Responsive Viewport Refinements ──────────────────────────────────── */
-    @media (max-width: 820px) {{
-        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {{
+    /* -- Responsive Viewport & Content-Width Container Rules ---------------- */
+    @container ss-main (max-width: 880px) {{
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(5)) {{
+            flex-wrap: wrap !important;
+            gap: var(--ss-space-2) !important;
+        }}
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(5)) > [data-testid="stColumn"] {{
+            flex: 1 1 calc(33.33% - var(--ss-space-2)) !important;
+            min-width: 175px !important;
+            max-width: 100% !important;
+        }}
+    }}
+    @container ss-main (min-width: 541px) and (max-width: 820px) {{
+        .ss-responsive-grid {{
+            grid-template-columns: repeat(var(--ss-cols-tablet, 2), minmax(0, 1fr));
+        }}
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3)):has([data-testid="stMetric"], .ss-quick-tile, .ss-kpi-card) {{
             flex-wrap: wrap !important;
         }}
-        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {{
-            flex: 1 1 calc(50% - 0.75rem) !important;
-            min-width: calc(50% - 0.75rem) !important;
+        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3)):has([data-testid="stMetric"], .ss-quick-tile, .ss-kpi-card) > [data-testid="stColumn"] {{
+            flex: 1 1 calc(50% - var(--ss-space-3)) !important;
+            min-width: calc(50% - var(--ss-space-3)) !important;
             max-width: 100% !important;
+        }}
+    }}
+    @container ss-main (max-width: 820px) {{
+        [data-testid="stHorizontalBlock"]:has(.ss-hero):has(> [data-testid="stColumn"]:nth-child(2)) {{
+            flex-wrap: wrap !important;
+        }}
+        [data-testid="stHorizontalBlock"]:has(.ss-hero):has(> [data-testid="stColumn"]:nth-child(2)) > [data-testid="stColumn"] {{
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }}
+        .ss-top-utility-strip {{
+            justify-content: flex-start;
+        }}
+    }}
+    @container ss-main (max-width: 540px) {{
+        .ss-responsive-grid {{
+            grid-template-columns: repeat(var(--ss-cols-mobile, 1), minmax(0, 1fr));
+            gap: var(--ss-space-2);
+            margin-bottom: var(--ss-space-3);
+        }}
+        [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"], .ss-quick-tile, .ss-kpi-card, .ss-panel-header) {{
+            flex-wrap: wrap !important;
+        }}
+        [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"], .ss-quick-tile, .ss-kpi-card, .ss-panel-header) > [data-testid="stColumn"] {{
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+            max-width: 100% !important;
+        }}
+        .ss-hero {{
+            padding: var(--ss-space-4);
+        }}
+        .ss-hero h2 {{
+            font-size: 1.3rem !important;
+        }}
+        .ss-page-header {{
+            padding: 10px 14px;
+            margin-bottom: var(--ss-space-2);
+        }}
+        .ss-page-header-main {{
+            gap: var(--ss-space-2);
+        }}
+        .ss-page-header-id {{
+            gap: var(--ss-space-2);
+        }}
+        .ss-page-header-icon {{
+            width: 30px;
+            height: 30px;
+        }}
+        .ss-page-header-title {{
+            font-size: 1.08rem !important;
+        }}
+        .ss-page-header-sub {{
+            font-size: 0.78rem;
+            line-height: 1.35;
+            margin-top: 2px;
+        }}
+        .ss-page-header-pills {{
+            gap: 4px;
+        }}
+        .ss-meta-chip {{
+            padding: 2px 8px;
+            font-size: 0.7rem;
+        }}
+        .ss-top-utility-strip {{
+            gap: 4px;
+        }}
+        .ss-pill {{
+            padding: 4px 9px;
+            font-size: 0.73rem;
+        }}
+        .ss-user-chip {{
+            padding: 2px 9px 2px 4px;
+            gap: 6px;
+        }}
+    }}
+    @media (max-width: 1120px) {{
+        .ss-top-utility-strip {{
+            justify-content: flex-start;
         }}
     }}
     @media (max-width: 768px) {{
         .block-container,
         [data-testid="stMainBlockContainer"] {{
-            padding-left: 1rem !important;
-            padding-right: 1rem !important;
+            padding-top: {'2.25rem' if not authenticated else '2.75rem'} !important;
+            padding-left: var(--ss-space-3) !important;
+            padding-right: var(--ss-space-3) !important;
+            padding-bottom: var(--ss-space-6) !important;
         }}
-        .ss-hero {{
-            padding: 18px 18px;
-        }}
-        .ss-hero h2 {{
-            font-size: 1.3rem !important;
+        [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {{
+            gap: 0.55rem !important;
         }}
         .ss-pill {{
-            white-space: normal !important;
+            white-space: nowrap !important;
             text-align: center;
-            margin-bottom: 6px;
-        }}
-        .ss-user-chip {{
-            padding: 4px 10px 4px 6px;
-            gap: 8px;
         }}
     }}
     @media (max-width: 520px) {{
-        [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"] {{
-            flex: 1 1 100% !important;
-            min-width: 100% !important;
+        .ss-responsive-grid {{
+            grid-template-columns: repeat(var(--ss-cols-mobile, 1), minmax(0, 1fr));
         }}
     }}
     </style>
@@ -663,64 +1482,76 @@ def get_global_css(authenticated: bool = True) -> str:
 
 
 def render_brand_logo_html(subtitle: str = "MARKETPLACE ANALYTICS") -> str:
-    """Render clean ShopSense sidebar brand header with violet-sky icon."""
+    """Render ShopSense sidebar brand header with local Lucide SVG brand mark."""
+    from dashboard.components import compact_html
+
     safe_sub = html.escape(subtitle)
-    return f"""
-    <div style="display:flex; align-items:center; gap:11px; padding:4px 2px 10px 2px;">
-        <div style="width:38px; height:38px; border-radius:10px; background:linear-gradient(135deg,#8B5CF6 0%,#38BDF8 100%); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(139,92,246,0.38); flex-shrink:0;">
-            <span style="font-size:1.22rem;">🏬</span>
+    brand_svg = render_icon_svg("layers", size=20, color=PALETTE.surface, stroke_width=2.0)
+    return compact_html(f"""
+    <div style="display:flex; align-items:center; gap:12px; padding:4px 2px 10px 2px;">
+        <div style="width:38px; height:38px; border-radius:8px; background:linear-gradient(135deg,{PALETTE.primary} 0%,{PALETTE.primary_hover} 100%); display:flex; align-items:center; justify-content:center; box-shadow:0 3px 10px rgba(37,99,235,0.34); flex-shrink:0; border:1px solid rgba(96,165,250,0.4);">
+            {brand_svg}
         </div>
         <div>
-            <div style="font-size:1.28rem; font-weight:800; color:#FFFFFF; line-height:1.1; letter-spacing:-0.02em;">Shop<span style="color:#38BDF8;">Sense</span></div>
-            <div style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; color:#94A3B8; margin-top:2px;">{safe_sub}</div>
+            <div style="font-size:1.25rem; font-weight:800; color:{PALETTE.surface}; line-height:1.1; letter-spacing:-0.02em;">Shop<span style="color:{PALETTE.secondary};">Sense</span></div>
+            <div style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; color:{PALETTE.text_muted_on_navy}; margin-top:2px;">{safe_sub}</div>
         </div>
     </div>
-    """
+    """)
 
 
 def render_hero_banner_html(tag: str, title: str, subtitle: str, pills: Iterable[str]) -> str:
-    """Render Midnight Navy rounded hero banner card with dynamic metric pills."""
+    """Render Enterprise Navy hero banner card with dynamic metric pills."""
+    from dashboard.components import compact_html
+
     pills_html = "".join(f'<span class="ss-hero-pill">{html.escape(str(p))}</span>' for p in pills if p)
-    return f"""
+    return compact_html(f"""
     <div class="ss-hero">
         <div class="ss-hero-tag">{html.escape(tag)}</div>
         <h2>{html.escape(title)}</h2>
         <p>{html.escape(subtitle)}</p>
         <div class="ss-hero-pills">{pills_html}</div>
     </div>
-    """
+    """)
 
 
 def render_quick_tile_html(icon: str, title: str, subtitle: str) -> str:
-    """Render compact white intelligence highlight card."""
-    return f"""
-    <div class="ss-quick-tile">
-        <div class="ss-icon-box">{html.escape(icon)}</div>
-        <div>
-            <div style="font-weight:700; font-size:0.9rem; color:#0F172A; line-height:1.2;">{html.escape(title)}</div>
-            <div style="font-size:0.8rem; color:#475569; margin-top:2px;">{html.escape(subtitle)}</div>
-        </div>
-    </div>
-    """
+    """Render compact white intelligence card using unified components quick-action builder."""
+    from dashboard.components import render_quick_action_card_html
+
+    return render_quick_action_card_html(title, subtitle, icon=icon)
 
 
-def render_product_card_html(category: str, name: str, price: float, vendor_name: str, badge_text: str = "Approved Seller") -> str:
-    """Render Cool White storefront product card with Electric Violet & Emerald accents."""
-    return f"""
-    <div class="sp-card" style="padding:18px; min-height:175px; display:flex; flex-direction:column; justify-content:space-between;">
+def render_product_card_html(
+    category: str,
+    name: str,
+    price: float,
+    vendor_name: str,
+    badge_text: str = "Approved Seller",
+) -> str:
+    """Render storefront product card with Enterprise Navy & Blue styling and Lucide icons."""
+    from dashboard.components import compact_html
+
+    check_svg = render_icon_svg("check", size=13, color=PALETTE.success, stroke_width=2.2)
+    store_svg = render_icon_svg("store", size=12, color=PALETTE.text_secondary, stroke_width=1.9)
+    return compact_html(f"""
+    <div class="ss-product-card">
         <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-                <span class="sp-badge badge-sky">{html.escape(str(category or 'Retail'))}</span>
-                <span style="font-size:0.76rem; color:#047857; font-weight:600;">✓ {html.escape(badge_text)}</span>
+            <div class="ss-product-card-top">
+                <span class="sp-badge badge-primary sp-badge-sm">{html.escape(str(category or 'Retail'))}</span>
+                <span class="ss-product-verified">{check_svg}<span>{html.escape(badge_text)}</span></span>
             </div>
-            <div style="font-size:1.05rem; font-weight:700; color:#0F172A; line-height:1.3; margin-bottom:8px;">{html.escape(str(name))}</div>
+            <div class="ss-product-title">{html.escape(str(name))}</div>
         </div>
-        <div style="border-top:1px solid #F1F5F9; padding-top:10px; display:flex; justify-content:space-between; align-items:baseline;">
-            <span style="font-size:1.35rem; font-weight:800; color:#7C3AED;">₹{float(price):,.2f}</span>
-            <span style="font-size:0.78rem; color:#475569;">Sold by <strong style="color:#334155;">{html.escape(str(vendor_name))}</strong></span>
+        <div class="ss-product-foot">
+            <div>
+                <div class="ss-product-price-label">Unit Price</div>
+                <div class="ss-product-price">₹{float(price):,.2f}</div>
+            </div>
+            <span class="ss-product-seller">{store_svg}<span><strong>{html.escape(str(vendor_name))}</strong></span></span>
         </div>
     </div>
-    """
+    """)
 
 
 def render_recommendation_card_html(
@@ -732,23 +1563,27 @@ def render_recommendation_card_html(
     score: float,
     rationale: str,
 ) -> str:
-    """Render recommendation showcase card with Electric Violet top accent & Emerald score badge."""
-    return f"""
-    <div class="sp-card" style="border-top: 3px solid #8B5CF6; min-height:220px; display:flex; flex-direction:column; justify-content:space-between;">
+    """Render recommendation card with Primary Blue accent border and Lucide icons."""
+    from dashboard.components import compact_html
+
+    star_svg = render_icon_svg("star", size=12, color=PALETTE.success, stroke_width=2.0)
+    store_svg = render_icon_svg("store", size=12, color=PALETTE.text_secondary, stroke_width=1.9)
+    return compact_html(f"""
+    <div class="ss-rec-card">
         <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-                <span class="sp-badge badge-violet">{html.escape(str(category or 'Catalog'))}</span>
-                <span class="sp-badge badge-healthy">★ {float(score):.2f}</span>
+            <div class="ss-product-card-top">
+                <span class="sp-badge badge-primary sp-badge-sm">{html.escape(str(category or 'Catalog'))}</span>
+                <span class="sp-badge badge-healthy sp-badge-sm">{star_svg}<span>Score {float(score):.2f}</span></span>
             </div>
-            <div style="font-size:1.02rem; font-weight:700; color:#0F172A; margin-bottom:4px;">{html.escape(str(name))}</div>
-            <div style="font-size:1.25rem; font-weight:800; color:#7C3AED; margin-bottom:6px;">₹{float(price):,.2f}</div>
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:0.78rem; color:#475569; margin-bottom:10px;">
-                <span>Vendor: <strong style="color:#334155;">{html.escape(str(vendor_name))}</strong></span>
-                <span class="sp-badge badge-sky">{html.escape(str(rec_type))}</span>
+            <div class="ss-product-title" style="margin-bottom:6px;">{html.escape(str(name))}</div>
+            <div class="ss-product-price">₹{float(price):,.2f}</div>
+            <div class="ss-rec-meta">
+                <span class="ss-product-seller">{store_svg}<span><strong>{html.escape(str(vendor_name))}</strong></span></span>
+                <span class="sp-badge badge-sky sp-badge-sm">{html.escape(str(rec_type))}</span>
             </div>
         </div>
-        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px; font-size:0.8rem; color:#334155;">
+        <div class="ss-rec-rationale">
             {html.escape(str(rationale))}
         </div>
     </div>
-    """
+    """)

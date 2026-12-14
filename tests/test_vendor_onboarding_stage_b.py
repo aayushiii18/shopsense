@@ -247,6 +247,9 @@ def test_02_admin_pending_applications_approve_and_reject_workflows(stage_b_brid
     at = AppTest.from_file(DASHBOARD_PATH)
     _set_auth(at, adm_user, adm_tok)
     at.run(timeout=60)
+    adm_dash_md = "\n".join(m.value for m in at.markdown)
+    assert "Operational Notifications" in adm_dash_md
+    assert "2 vendor application(s) pending admin review." in adm_dash_md
     at.radio[0].set_value("🏢 Vendor Management").run(timeout=60)
     assert len(at.exception) == 0
 
@@ -354,10 +357,10 @@ def test_03_vendor_status_visibility_isolation_and_restricted_controls(stage_b_b
 
     # Role-specific nav checks: Admin/Internal pages excluded
     nav_opts = at.radio[0].options
-    assert "🏢 Vendor Management" in nav_opts
-    assert "👥 Customer Analytics" not in nav_opts
-    assert "⚡ ETL & Data Warehouse" not in nav_opts
-    assert "🩺 Integration Status / System Health" not in nav_opts
+    assert "Vendor Management" in nav_opts
+    assert "Customer Analytics" not in nav_opts
+    assert "ETL & Data Warehouse" not in nav_opts
+    assert "Integration Status / System Health" not in nav_opts
 
     # Dashboard prominently shows PENDING APPROVAL banner and ZERO competitor metrics
     dash_warn = "\n".join(w.value for w in at.warning)
@@ -501,12 +504,16 @@ def test_04_unauthenticated_and_customer_views_hide_sensitive_and_unapproved_dat
     _set_auth(at_cust, cust_user, cust_tok)
     at_cust.run(timeout=60)
     assert len(at_cust.exception) == 0
-    assert at_cust.radio[0].options == ["🛍️ Customer Catalog", "🎯 Recommendations", "💳 Transactions"]
+    assert at_cust.radio[0].options == ["Customer Catalog", "Recommendations", "Transactions"]
 
     cust_md = "\n".join(m.value for m in at_cust.markdown)
     assert "Visible Approved Widget" in cust_md
     assert "Hidden Pending Widget" not in cust_md
     assert "SENSITIVE_TAX_ID" not in cust_md
+    assert "Account Updates" in cust_md
+    assert "Operational Notifications" not in cust_md
+    assert "pending admin review" not in cust_md.lower()
+    assert "vendor application" not in cust_md.lower()
 
 
 # ── 10: Admin Multi-Page Regression Check (All 11 Views) ──────────────────────
@@ -594,7 +601,7 @@ def test_06_login_page_first_show_password_and_role_redirects(stage_b_bridge):
     assert len(at.radio) >= 1
     assert at.radio[0].value == "📊 Dashboard"
     assert len(at.radio[0].options) == 12
-    assert "💎 Executive BI" in at.radio[0].options
+    assert "Executive BI" in at.radio[0].options
     assert at.session_state["auth_user"]["role"] == "ADMIN"
 
     # Simulate the browser's post-rerun frame carrying the freshly issued session auth
@@ -623,7 +630,7 @@ def test_06_login_page_first_show_password_and_role_redirects(stage_b_bridge):
     _find_button(at_after_logout, "Sign In to ShopSense").click().run(timeout=60)
     assert len(at_after_logout.exception) == 0
     assert at_after_logout.radio[0].value == "🛍️ Customer Catalog"
-    assert at_after_logout.radio[0].options == ["🛍️ Customer Catalog", "🎯 Recommendations", "💳 Transactions"]
+    assert at_after_logout.radio[0].options == ["Customer Catalog", "Recommendations", "Transactions"]
 
     # 5. Vendor login via UI form redirects to Vendor Dashboard
     at_vendor_login = AppTest.from_file(DASHBOARD_PATH).run(timeout=60)

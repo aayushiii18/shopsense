@@ -372,14 +372,14 @@ def test_09_streamlit_dashboard_integration_status_and_rbac():
     at_vendor.run(timeout=60)
     assert len(at_vendor.exception) == 0
     vendor_nav_options = at_vendor.radio[0].options
-    assert "🩺 Integration Status / System Health" not in vendor_nav_options
+    assert "Integration Status / System Health" not in vendor_nav_options
 
     # Verify CUSTOMER role does NOT get Integration Status navigation item or panel
     at_cust = AppTest.from_file(DASHBOARD_PATH)
     at_cust.session_state["auth_user"] = {"id": 3, "email": "cust@test.com", "role": "CUSTOMER", "customer_id": 1}
     at_cust.run(timeout=60)
     assert len(at_cust.exception) == 0
-    assert "🩺 Integration Status / System Health" not in at_cust.radio[0].options
+    assert "Integration Status / System Health" not in at_cust.radio[0].options
 
 
 def test_10_streamlit_dashboard_all_component_states():
@@ -417,11 +417,11 @@ def test_10_streamlit_dashboard_all_component_states():
         assert any("3 / 7" in mv for mv in metric_vals), f"Metrics were: {metric_vals}"
         assert any("2 Degraded / 2 Down" in mv for mv in metric_vals), f"Metrics were: {metric_vals}"
 
-        # Confirm green, yellow, red visual indicators appear in rendered markdown
+        # Confirm semantic status indicators appear in rendered markdown
         all_md = "\n".join(m.value for m in at.markdown)
-        assert "🟢 HEALTHY" in all_md
-        assert "🟡 DEGRADED" in all_md
-        assert "🔴 UNAVAILABLE" in all_md
+        assert "HEALTHY" in all_md
+        assert "DEGRADED" in all_md
+        assert "UNAVAILABLE" in all_md
         assert "badge-healthy" in all_md
         assert "badge-warning" in all_md
         assert "badge-critical" in all_md
